@@ -1,0 +1,267 @@
+-- tabel utama dan trigger user
+
+create extension if not exists pgcrypto;
+create extension if not exists pg_net;
+
+create table if not exists public.users (
+  id         uuid primary key references auth.users(id) on delete cascade,
+  nama       text        not null,
+  email      text        not null,
+  role       text        not null default 'pelanggan'
+             check (role in ('admin','agen','pelanggan')),
+  no_hp      text,
+  nik_hash   text,
+  nik_last4  text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.users add column if not exists no_hp     text;
+alter table public.users add column if not exists nik_hash  text;
+alter table public.users add column if not exists nik_last4 text;
+
+create unique index if not exists uq_users_no_hp
+  on public.users (no_hp) where no_hp is not null;
+create unique index if not exists uq_users_nik_hash
+  on public.users (nik_hash) where nik_hash is not null;
+
+create table if not exists public.agen_pangkalan (
+  id             uuid primary key default gen_random_uuid(),
+  agen_user_id   uuid unique references public.users(id) on delete set null,
+  nama_pangkalan text             not null,
+  alamat         text             not null,
+  status_aktif   boolean          not null default true,
+  latitude       double precision,
+  longitude      double precision,
+  foto_path      text,
+  created_at     timestamptz      not null default now()
+);
+
+alter table public.agen_pangkalan add column if not exists latitude  double precision;
+alter table public.agen_pangkalan add column if not exists longitude double precision;
+alter table public.agen_pangkalan add column if not exists foto_path text;
+
+alter table public.agen_pangkalan drop constraint if exists chk_pangkalan_koordinat;
+alter table public.agen_pangkalan add constraint chk_pangkalan_koordinat check (
+  (latitude is null and longitude is null)
+  or (latitude is not null and longitude is not null
+      and latitude  between -90  and 90
+      and longitude between -180 and 180)
+);
+
+create table if not exists public.follow_agen (
+  id           uuid primary key default gen_random_uuid(),
+  pelanggan_id uuid not null references public.users(id) on delete cascade,
+  agen_id      uuid not null references public.agen_pangkalan(id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  unique (pelanggan_id, agen_id)
+);
+
+create table if not exists public.batch_pengiriman (
+  id                    uuid primary key default gen_random_uuid(),
+  agen_id               uuid not null references public.agen_pangkalan(id) on delete cascade,
+  kode_batch            text not null,
+  stok_awal             integer not null check (stok_awal > 0),
+  terjual_online        integer not null default 0 check (terjual_online >= 0),
+  terjual_offline       integer not null default 0 check (terjual_offline >= 0),
+  retur_penyalur        integer not null default 0 check (retur_penyalur >= 0),
+  tabung_kosong_kembali integer not null default 0 check (tabung_kosong_kembali >= 0),
+  tabung_rusak          integer not null default 0 check (tabung_rusak >= 0),
+  selisih               integer not null default 0,
+  tanggal_datang        timestamptz not null default now(),
+  batas_akhir           timestamptz not null,
+  status                text not null default 'aktif'
+                        check (status in ('aktif','selesai','perlu_audit')),
+  catatan_retur         text,
+  foto_bukti_path       text,
+  ditutup_at            timestamptz,
+  created_at            timestamptz not null default now()
+);
+
+create table if not exists public.distribusi_gas (
+  id                uuid primary key default gen_random_uuid(),
+  agen_id           uuid not null references public.agen_pangkalan(id) on delete cascade,
+  batch_id          uuid references public.batch_pengiriman(id) on delete set null,
+  waktu_bagikan     timestamptz not null default now(),
+  stok_awal         integer not null check (stok_awal > 0),
+  stok_sisa         integer not null check (stok_sisa >= 0),
+  kuota_online      integer,
+  kuota_offline     integer not null default 0,
+  stok_offline_sisa integer not null default 0,
+  offline_counter   integer not null default 0,
+  status            text    not null default 'dijadwalkan'
+                    check (status in ('dijadwalkan','dibuka','habis','selesai')),
+  kode_counter      integer not null default 0,
+  created_at        timestamptz not null default now(),
+  check (stok_sisa <= stok_awal)
+);
+
+alter table public.distribusi_gas add column if not exists batch_id          uuid references public.batch_pengiriman(id) on delete set null;
+alter table public.distribusi_gas add column if not exists kuota_online      integer;
+alter table public.distribusi_gas add column if not exists kuota_offline     integer not null default 0;
+alter table public.distribusi_gas add column if not exists stok_offline_sisa integer not null default 0;
+alter table public.distribusi_gas add column if not exists offline_counter   integer not null default 0;
+
+update public.distribusi_gas
+   set kuota_online = coalesce(kuota_online, stok_awal - kuota_offline)
+ where kuota_online is null;
+
+create table if not exists public.pesanan_otw (
+  id             uuid primary key default gen_random_uuid(),
+  distribusi_id  uuid not null references public.distribusi_gas(id) on delete cascade,
+  pelanggan_id   uuid references public.users(id) on delete cascade,
+  nama_pelanggan text not null,
+  kode_booking   text not null,
+  jumlah         integer not null default 1 check (jumlah = 1),
+  status         text not null default 'sedang_otw'
+                 check (status in ('sedang_otw','sudah_diambil','dibatalkan','kedaluwarsa')),
+  jalur          text not null default 'online' check (jalur in ('online','offline')),
+  alasan_offline text,
+  nik_hash       text,
+  nik_last4      text,
+  device_id      text,
+  tanggal_wib    date not null default ((now() at time zone 'Asia/Jakarta')::date),
+  kedaluwarsa_at timestamptz not null default (now() + interval '30 minutes'),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  unique (distribusi_id, kode_booking)
+);
+
+alter table public.pesanan_otw alter column pelanggan_id drop not null;
+alter table public.pesanan_otw drop constraint if exists pesanan_otw_distribusi_id_pelanggan_id_key;
+alter table public.pesanan_otw drop constraint if exists pesanan_otw_status_check;
+alter table public.pesanan_otw add constraint pesanan_otw_status_check
+  check (status in ('sedang_otw','sudah_diambil','dibatalkan','kedaluwarsa'));
+
+alter table public.pesanan_otw add column if not exists kedaluwarsa_at timestamptz not null default (now() + interval '30 minutes');
+alter table public.pesanan_otw add column if not exists jalur          text not null default 'online' check (jalur in ('online','offline'));
+alter table public.pesanan_otw add column if not exists alasan_offline text;
+alter table public.pesanan_otw add column if not exists nik_hash       text;
+alter table public.pesanan_otw add column if not exists nik_last4      text;
+alter table public.pesanan_otw add column if not exists device_id      text;
+alter table public.pesanan_otw add column if not exists tanggal_wib    date not null default ((now() at time zone 'Asia/Jakarta')::date);
+
+create table if not exists public.jadwal_pangkalan (
+  id          uuid primary key default gen_random_uuid(),
+  agen_id     uuid not null references public.agen_pangkalan(id) on delete cascade,
+  hari        smallint not null check (hari between 1 and 7),
+  jam_mulai   time not null,
+  jam_selesai time not null,
+  catatan     text,
+  created_at  timestamptz not null default now(),
+  check (jam_selesai > jam_mulai)
+);
+
+create table if not exists public.laporan_penyimpangan (
+  id            uuid primary key default gen_random_uuid(),
+  agen_id       uuid not null references public.agen_pangkalan(id) on delete cascade,
+  pelapor_id    uuid not null references public.users(id) on delete cascade,
+  kategori      text not null check (kategori in ('jual_ke_toko','harga_di_atas_het','tutup_saat_jadwal','lainnya')),
+  deskripsi     text not null,
+  status        text not null default 'baru' check (status in ('baru','ditinjau','selesai')),
+  catatan_admin text,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists public.log_audit (
+  id         uuid primary key default gen_random_uuid(),
+  actor_id   uuid,
+  aksi       text not null,
+  entitas    text not null,
+  entitas_id uuid,
+  detail     jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_follow_agen_pelanggan on public.follow_agen(pelanggan_id);
+create index if not exists idx_follow_agen_agen      on public.follow_agen(agen_id);
+create index if not exists idx_batch_agen            on public.batch_pengiriman(agen_id, created_at desc);
+create index if not exists idx_distribusi_agen       on public.distribusi_gas(agen_id, created_at desc);
+create index if not exists idx_pesanan_distribusi    on public.pesanan_otw(distribusi_id, created_at);
+create index if not exists idx_pesanan_pelanggan     on public.pesanan_otw(pelanggan_id, created_at desc);
+create index if not exists idx_jadwal_agen           on public.jadwal_pangkalan(agen_id, hari, jam_mulai);
+
+create unique index if not exists uq_distribusi_aktif_per_agen
+  on public.distribusi_gas(agen_id)
+  where status in ('dijadwalkan','dibuka','habis');
+
+create index if not exists idx_pesanan_tgl_nik
+  on public.pesanan_otw (tanggal_wib, nik_hash)
+  where nik_hash is not null and status in ('sedang_otw','sudah_diambil');
+
+create index if not exists idx_pesanan_tgl_device
+  on public.pesanan_otw (tanggal_wib, device_id)
+  where device_id is not null and status in ('sedang_otw','sudah_diambil');
+
+create or replace function public.get_my_role()
+returns text
+language sql stable security definer
+set search_path = public
+as $$
+  select role from public.users where id = auth.uid();
+$$;
+
+create or replace function public.get_my_pangkalan_id()
+returns uuid
+language sql stable security definer
+set search_path = public
+as $$
+  select id from public.agen_pangkalan where agen_user_id = auth.uid() limit 1;
+$$;
+
+create or replace function public.is_my_distribusi(p_distribusi_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.distribusi_gas d
+    join public.agen_pangkalan p on p.id = d.agen_id
+    where d.id = p_distribusi_id and p.agen_user_id = auth.uid()
+  );
+$$;
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  insert into public.users (id, nama, email, role)
+  values (
+    new.id,
+    coalesce(nullif(trim(new.raw_user_meta_data->>'nama'), ''), split_part(new.email, '@', 1)),
+    new.email,
+    'pelanggan'
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.guard_user_update()
+returns trigger
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null and public.get_my_role() is distinct from 'admin' then
+    if new.role  is distinct from old.role
+       or new.id    is distinct from old.id
+       or new.email is distinct from old.email then
+      raise exception 'Anda tidak berhak mengubah role, id, atau email';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_user_update on public.users;
+create trigger trg_guard_user_update
+  before update on public.users
+  for each row execute function public.guard_user_update();
