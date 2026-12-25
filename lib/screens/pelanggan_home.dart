@@ -9,6 +9,7 @@ import '../models/distribusi.dart';
 import '../models/jadwal.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/jadwal_widgets.dart';
@@ -24,6 +25,7 @@ class PelangganHome extends StatefulWidget {
 }
 
 class _PelangganHomeState extends State<PelangganHome> {
+  final _svc = SupabaseService.instance;
 
   int _tab = 0;
   bool _petaDibuka = false;

@@ -7,6 +7,7 @@ import '../models/jadwal.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
 import '../services/auth_service.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/jadwal_widgets.dart';
@@ -31,6 +32,7 @@ class DetailDistribusiScreen extends StatefulWidget {
 }
 
 class _DetailDistribusiScreenState extends State<DetailDistribusiScreen> {
+  final _svc = SupabaseService.instance;
   late final Stream<Distribusi?> _distStream;
   late final Stream<Pesanan?> _pesananStream;
   bool _busy = false;

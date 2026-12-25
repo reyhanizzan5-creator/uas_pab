@@ -8,6 +8,7 @@ import '../models/app_user.dart';
 import '../models/dashboard_stats.dart';
 import '../models/distribusi.dart';
 import '../models/pangkalan.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/avatar_pengguna.dart';
 import '../widgets/common_widgets.dart';
@@ -24,6 +25,7 @@ class AdminHome extends StatefulWidget {
 }
 
 class _AdminHomeState extends State<AdminHome> {
+  final _svc = SupabaseService.instance;
 
   int _tab = 0;
   bool _petaDibuka = false;

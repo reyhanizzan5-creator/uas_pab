@@ -265,3 +265,125 @@ drop trigger if exists trg_guard_user_update on public.users;
 create trigger trg_guard_user_update
   before update on public.users
   for each row execute function public.guard_user_update();
+
+-- rls
+
+alter table public.users                enable row level security;
+alter table public.agen_pangkalan       enable row level security;
+alter table public.follow_agen          enable row level security;
+alter table public.batch_pengiriman     enable row level security;
+alter table public.distribusi_gas       enable row level security;
+alter table public.pesanan_otw          enable row level security;
+alter table public.jadwal_pangkalan     enable row level security;
+alter table public.laporan_penyimpangan enable row level security;
+alter table public.log_audit            enable row level security;
+
+drop policy if exists users_select       on public.users;
+drop policy if exists users_update_self  on public.users;
+drop policy if exists users_update_admin on public.users;
+create policy users_select on public.users for select to authenticated
+  using (id = auth.uid() or public.get_my_role() = 'admin');
+create policy users_update_self on public.users for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+create policy users_update_admin on public.users for update to authenticated
+  using (public.get_my_role() = 'admin') with check (public.get_my_role() = 'admin');
+
+drop policy if exists pangkalan_select    on public.agen_pangkalan;
+drop policy if exists pangkalan_admin_all on public.agen_pangkalan;
+create policy pangkalan_select on public.agen_pangkalan for select to authenticated
+  using (status_aktif or agen_user_id = auth.uid() or public.get_my_role() = 'admin');
+create policy pangkalan_admin_all on public.agen_pangkalan for all to authenticated
+  using (public.get_my_role() = 'admin') with check (public.get_my_role() = 'admin');
+
+drop policy if exists follow_select on public.follow_agen;
+drop policy if exists follow_insert on public.follow_agen;
+drop policy if exists follow_delete on public.follow_agen;
+create policy follow_select on public.follow_agen for select to authenticated
+  using (pelanggan_id = auth.uid());
+create policy follow_insert on public.follow_agen for insert to authenticated
+  with check (
+    pelanggan_id = auth.uid()
+    and public.get_my_role() = 'pelanggan'
+    and exists (select 1 from public.agen_pangkalan p where p.id = agen_id and p.status_aktif)
+  );
+create policy follow_delete on public.follow_agen for delete to authenticated
+  using (pelanggan_id = auth.uid());
+
+drop policy if exists batch_select on public.batch_pengiriman;
+create policy batch_select on public.batch_pengiriman for select to authenticated
+  using (public.get_my_role() = 'admin' or agen_id = public.get_my_pangkalan_id());
+
+drop policy if exists distribusi_select on public.distribusi_gas;
+create policy distribusi_select on public.distribusi_gas for select to authenticated
+  using (
+    public.get_my_role() = 'admin'
+    or agen_id = public.get_my_pangkalan_id()
+    or (public.get_my_role() = 'pelanggan' and status <> 'dijadwalkan')
+  );
+
+drop policy if exists pesanan_select on public.pesanan_otw;
+create policy pesanan_select on public.pesanan_otw for select to authenticated
+  using (
+    pelanggan_id = auth.uid()
+    or public.get_my_role() = 'admin'
+    or public.is_my_distribusi(distribusi_id)
+  );
+
+drop policy if exists jadwal_select     on public.jadwal_pangkalan;
+drop policy if exists jadwal_agen_write on public.jadwal_pangkalan;
+drop policy if exists jadwal_admin_all  on public.jadwal_pangkalan;
+create policy jadwal_select on public.jadwal_pangkalan for select to authenticated
+  using (
+    public.get_my_role() = 'admin'
+    or agen_id = public.get_my_pangkalan_id()
+    or exists (select 1 from public.agen_pangkalan p where p.id = agen_id and p.status_aktif)
+  );
+create policy jadwal_agen_write on public.jadwal_pangkalan for all to authenticated
+  using (public.get_my_role() = 'agen' and agen_id = public.get_my_pangkalan_id())
+  with check (public.get_my_role() = 'agen' and agen_id = public.get_my_pangkalan_id());
+create policy jadwal_admin_all on public.jadwal_pangkalan for all to authenticated
+  using (public.get_my_role() = 'admin') with check (public.get_my_role() = 'admin');
+
+drop policy if exists laporan_select on public.laporan_penyimpangan;
+create policy laporan_select on public.laporan_penyimpangan for select to authenticated
+  using (public.get_my_role() = 'admin' or pelapor_id = auth.uid());
+
+drop policy if exists audit_select on public.log_audit;
+create policy audit_select on public.log_audit for select to authenticated
+  using (public.get_my_role() = 'admin');
+
+-- hak akses grant dan revoke
+
+grant usage on schema public to anon, authenticated;
+
+grant select, update                 on public.users                to authenticated;
+grant select, insert, update, delete on public.agen_pangkalan       to authenticated;
+grant select, insert, delete         on public.follow_agen          to authenticated;
+grant select                         on public.batch_pengiriman     to authenticated;
+grant select                         on public.distribusi_gas       to authenticated;
+grant select                         on public.pesanan_otw          to authenticated;
+grant select, insert, update, delete on public.jadwal_pangkalan     to authenticated;
+grant select                         on public.laporan_penyimpangan to authenticated;
+grant select                         on public.log_audit            to authenticated;
+
+grant execute on function public.get_my_role()                                              to authenticated;
+grant execute on function public.get_my_pangkalan_id()                                      to authenticated;
+grant execute on function public.is_my_distribusi(uuid)                                     to authenticated;
+grant execute on function public.assign_agen(uuid, uuid)                                    to authenticated;
+grant execute on function public.set_foto_pangkalan(uuid, text)                             to authenticated;
+grant execute on function public.set_identitas_warga(text, text, text)                      to authenticated;
+grant execute on function public.kadaluarsakan_pesanan_otw()                                to authenticated;
+grant execute on function public.buat_distribusi(integer, timestamptz, integer, uuid)       to authenticated;
+grant execute on function public.bagikan_gas(uuid)                                          to authenticated;
+grant execute on function public.tutup_distribusi(uuid)                                     to authenticated;
+grant execute on function public.klaim_gas(uuid, text)                                      to authenticated;
+grant execute on function public.batalkan_pesanan_otw(uuid)                                 to authenticated;
+grant execute on function public.tandai_sudah_ambil(uuid)                                   to authenticated;
+grant execute on function public.jual_offline_warga(uuid, text, text, text, text)           to authenticated;
+grant execute on function public.buat_batch_pengiriman(integer, integer, text)              to authenticated;
+grant execute on function public.tutup_batch_rekonsiliasi(uuid, integer, integer, integer, text, text) to authenticated;
+grant execute on function public.verifikasi_batch_admin(uuid, text, text)                   to authenticated;
+grant execute on function public.kirim_laporan_penyimpangan(uuid, text, text)               to authenticated;
+grant execute on function public.proses_laporan_admin(uuid, text, text)                     to authenticated;
+grant execute on function public.jumlah_follower()                                          to authenticated;
+grant execute on function public.dashboard_admin()                                          to authenticated;

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import 'admin_home.dart';
@@ -104,12 +105,14 @@ class _RoleRouterState extends State<RoleRouter> {
 
     if (user.isPelanggan) {
       try {
+        final follows = await SupabaseService.instance.getFollows(user.id);
       } catch (_) {}
     }
 
   }
 
   Future<AppUser> _load() async {
+    final svc = SupabaseService.instance;
     final user = await svc.fetchProfile(widget.userId);
     if (user == null) {
       throw Exception(

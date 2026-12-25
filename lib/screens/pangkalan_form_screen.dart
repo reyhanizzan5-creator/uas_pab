@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../config/app_theme.dart';
 import '../models/pangkalan.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 
 class PangkalanFormScreen extends StatefulWidget {
@@ -65,6 +66,14 @@ class _PangkalanFormScreenState extends State<PangkalanFormScreen> {
     setState(() => _saving = true);
     String? pesanFoto;
     try {
+      final id = await SupabaseService.instance.simpanPangkalan(
+        id: widget.pangkalan?.id,
+        nama: _nama.text,
+        alamat: _alamat.text,
+        aktif: _aktif,
+        latitude: _titik?.latitude,
+        longitude: _titik?.longitude,
+      );
 
       try {
         final lama = widget.pangkalan?.fotoPath;

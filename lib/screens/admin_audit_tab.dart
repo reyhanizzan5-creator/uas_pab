@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config/app_theme.dart';
 import '../models/batch_pengiriman.dart';
 import '../models/laporan_penyimpangan.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/v4_widgets.dart';
@@ -16,6 +17,7 @@ class AdminAuditTab extends StatefulWidget {
 }
 
 class _AdminAuditTabState extends State<AdminAuditTab> {
+  final _svc = SupabaseService.instance;
   bool _loading = true;
   String? _error;
   List<BatchPengiriman> _batches = [];

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config/app_theme.dart';
 import '../models/jadwal.dart';
 import '../models/pangkalan.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 
@@ -20,6 +21,7 @@ class JadwalAgenScreen extends StatefulWidget {
 }
 
 class _JadwalAgenScreenState extends State<JadwalAgenScreen> {
+  final _svc = SupabaseService.instance;
   bool _loading = true;
   String? _error;
   List<Jadwal> _jadwal = [];

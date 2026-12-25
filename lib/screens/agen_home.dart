@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/distribusi.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/logout_button.dart';
@@ -23,6 +24,7 @@ class AgenHome extends StatefulWidget {
 }
 
 class _AgenHomeState extends State<AgenHome> {
+  final _svc = SupabaseService.instance;
 
   int _tab = 0;
   Pangkalan? _pangkalan;

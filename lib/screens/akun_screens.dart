@@ -6,6 +6,7 @@ import '../config/app_config.dart';
 import '../config/app_theme.dart';
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/avatar_pengguna.dart';
 import '../widgets/common_widgets.dart';
@@ -201,6 +202,7 @@ class _AkunState extends State<AkunScreen> {
     if (pilihan == null || !mounted) return;
     setState(() => _prosesFoto = true);
     try {
+      final svc = SupabaseService.instance;
       if (pilihan == 'hapus') {
         await svc.hapusFotoProfil();
         if (mounted) showSnack(context, 'Foto profil dihapus.');
@@ -280,6 +282,7 @@ class _AkunState extends State<AkunScreen> {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<AppUser?>(
+      valueListenable: SupabaseService.instance.profilSaya,
       builder: (context, user, _) => _halaman('Akun', [
         _kartuProfil(user),
         const SizedBox(height: 8),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../config/app_theme.dart';
 import '../models/pesanan.dart';
+import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import 'common_widgets.dart';
 import 'v4_widgets.dart';
@@ -14,6 +15,7 @@ class PesananAgenList extends StatefulWidget {
 }
 
 class _PesananAgenListState extends State<PesananAgenList> {
+  final _svc = SupabaseService.instance;
   final Set<String> _sibuk = {};
 
   Future<void> _ambil(Pesanan p) async {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/app_user.dart';
 import '../screens/akun_screens.dart';
+import '../services/supabase_service.dart';
 import 'avatar_pengguna.dart';
 
 class LogoutButton extends StatelessWidget {
@@ -8,6 +9,7 @@ class LogoutButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<AppUser?>(
+        valueListenable: SupabaseService.instance.profilSaya,
         builder: (context, user, _) => IconButton(
           tooltip: 'Akun',
           icon: user?.fotoUrl == null
