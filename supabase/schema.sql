@@ -387,3 +387,127 @@ grant execute on function public.kirim_laporan_penyimpangan(uuid, text, text)   
 grant execute on function public.proses_laporan_admin(uuid, text, text)                     to authenticated;
 grant execute on function public.jumlah_follower()                                          to authenticated;
 grant execute on function public.dashboard_admin()                                          to authenticated;
+
+-- rpc buat, bagikan, dan tutup distribusi
+
+create or replace function public.buat_distribusi(
+  p_stok          integer,
+  p_waktu         timestamptz default now(),
+  p_kuota_offline integer default 0,
+  p_batch_id      uuid default null
+)
+returns public.distribusi_gas
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_p       public.agen_pangkalan;
+  v_row     public.distribusi_gas;
+  v_offline integer := greatest(coalesce(p_kuota_offline, 0), 0);
+  v_online  integer;
+  v_batch   uuid := p_batch_id;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'agen' then
+    raise exception 'Hanya Agen Gas yang dapat membuka distribusi';
+  end if;
+
+  select * into v_p from public.agen_pangkalan where agen_user_id = auth.uid();
+  if not found then raise exception 'Akun Anda belum dihubungkan ke pangkalan oleh Admin'; end if;
+  if not v_p.status_aktif then raise exception 'Pangkalan Anda sedang dinonaktifkan'; end if;
+  if p_stok is null or p_stok <= 0 then raise exception 'Stok awal harus > 0'; end if;
+  if v_offline >= p_stok then raise exception 'Kuota offline harus lebih kecil dari stok awal'; end if;
+
+  if exists (select 1 from public.distribusi_gas
+             where agen_id = v_p.id and status in ('dijadwalkan','dibuka','habis')) then
+    raise exception 'Masih ada sesi distribusi yang aktif. Tutup terlebih dahulu.';
+  end if;
+
+  if v_batch is null then
+    select id into v_batch
+      from public.batch_pengiriman
+     where agen_id = v_p.id and status = 'aktif'
+     order by created_at desc
+     limit 1;
+  end if;
+
+  v_online := p_stok - v_offline;
+
+  insert into public.distribusi_gas (
+    agen_id, batch_id, waktu_bagikan, stok_awal, stok_sisa,
+    kuota_online, kuota_offline, stok_offline_sisa, status
+  )
+  values (
+    v_p.id, v_batch, coalesce(p_waktu, now()), p_stok, v_online,
+    v_online, v_offline, v_offline, 'dijadwalkan'
+  )
+  returning * into v_row;
+
+  insert into public.log_audit (actor_id, aksi, entitas, entitas_id, detail)
+  values (auth.uid(), 'buat_distribusi', 'distribusi_gas', v_row.id,
+          jsonb_build_object('stok_awal', p_stok, 'kuota_online', v_online, 'kuota_offline', v_offline));
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.bagikan_gas(p_distribusi_id uuid)
+returns public.distribusi_gas
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v public.distribusi_gas;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'agen' then
+    raise exception 'Hanya Agen Gas yang dapat membagikan gas';
+  end if;
+
+  select d.* into v
+  from public.distribusi_gas d
+  join public.agen_pangkalan p on p.id = d.agen_id
+  where d.id = p_distribusi_id and p.agen_user_id = auth.uid()
+  for update of d;
+  if not found then raise exception 'Distribusi tidak ditemukan atau bukan milik pangkalan Anda'; end if;
+  if v.status <> 'dijadwalkan' then raise exception 'Distribusi ini sudah disiarkan atau sudah ditutup'; end if;
+
+  update public.distribusi_gas
+     set status = 'dibuka', waktu_bagikan = now()
+   where id = p_distribusi_id
+  returning * into v;
+  return v;
+end;
+$$;
+
+create or replace function public.tutup_distribusi(p_distribusi_id uuid)
+returns public.distribusi_gas
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v public.distribusi_gas;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'agen' then
+    raise exception 'Hanya Agen Gas yang dapat menutup distribusi';
+  end if;
+
+  select d.* into v
+  from public.distribusi_gas d
+  join public.agen_pangkalan p on p.id = d.agen_id
+  where d.id = p_distribusi_id and p.agen_user_id = auth.uid()
+  for update of d;
+  if not found then raise exception 'Distribusi tidak ditemukan atau bukan milik pangkalan Anda'; end if;
+  if v.status = 'selesai' then raise exception 'Distribusi sudah ditutup'; end if;
+
+  update public.pesanan_otw
+     set status = 'dibatalkan', updated_at = now()
+   where distribusi_id = p_distribusi_id and status = 'sedang_otw';
+
+  update public.distribusi_gas set status = 'selesai'
+   where id = p_distribusi_id
+  returning * into v;
+  return v;
+end;
+$$;
