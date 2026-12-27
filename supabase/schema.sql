@@ -511,3 +511,242 @@ begin
   return v;
 end;
 $$;
+
+-- rpc identitas nik dan kedaluwarsa tiket
+
+create or replace function public.set_identitas_warga(
+  p_no_hp     text,
+  p_nik_hash  text,
+  p_nik_last4 text
+)
+returns public.users
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.users;
+begin
+  if v_uid is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if p_no_hp is null or length(trim(p_no_hp)) < 10 then
+    raise exception 'Nomor HP tidak valid';
+  end if;
+  if p_nik_hash is null or length(trim(p_nik_hash)) < 32 then
+    raise exception 'Hash NIK tidak valid';
+  end if;
+
+  update public.users
+     set no_hp     = trim(p_no_hp),
+         nik_hash  = trim(p_nik_hash),
+         nik_last4 = left(regexp_replace(coalesce(p_nik_last4,''), '\D', '', 'g'), 4)
+   where id = v_uid
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.kadaluarsakan_pesanan_otw()
+returns integer
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_rec   record;
+  v_count integer := 0;
+begin
+  for v_rec in
+    select id, distribusi_id, jumlah
+      from public.pesanan_otw
+     where status = 'sedang_otw'
+       and jalur = 'online'
+       and kedaluwarsa_at <= now()
+     for update skip locked
+  loop
+    update public.pesanan_otw
+       set status = 'kedaluwarsa', updated_at = now()
+     where id = v_rec.id;
+
+    update public.distribusi_gas
+       set stok_sisa = least(stok_sisa + v_rec.jumlah, coalesce(kuota_online, stok_awal)),
+           status    = case when status = 'habis' then 'dibuka' else status end
+     where id = v_rec.distribusi_id
+       and status in ('dibuka','habis');
+
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+-- rpc klaim gas, batal, dan tandai ambil
+
+create or replace function public.klaim_gas(
+  p_distribusi_id uuid,
+  p_device_id     text default null
+)
+returns public.pesanan_otw
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_user  public.users;
+  v_d     public.distribusi_gas;
+  v_row   public.pesanan_otw;
+  v_today date := (now() at time zone 'Asia/Jakarta')::date;
+begin
+  if v_uid is null then raise exception 'Sesi login tidak ditemukan'; end if;
+
+  perform public.kadaluarsakan_pesanan_otw();
+
+  select * into v_user from public.users where id = v_uid;
+  if v_user.role is distinct from 'pelanggan' then
+    raise exception 'Hanya Pelanggan yang dapat memesan jatah gas';
+  end if;
+
+  if exists (
+    select 1 from public.pesanan_otw
+     where tanggal_wib = v_today
+       and status in ('sedang_otw','sudah_diambil')
+       and pelanggan_id = v_uid
+  ) then
+    raise exception 'Batas harian tercapai: Anda sudah memesan 1 tabung gas hari ini.';
+  end if;
+
+  if v_user.nik_hash is not null and exists (
+    select 1 from public.pesanan_otw
+     where tanggal_wib = v_today
+       and status in ('sedang_otw','sudah_diambil')
+       and nik_hash = v_user.nik_hash
+  ) then
+    raise exception 'NIK ini sudah dipakai untuk membeli 1 tabung gas hari ini (baik online maupun offline).';
+  end if;
+
+  if p_device_id is not null and length(trim(p_device_id)) >= 8 and exists (
+    select 1 from public.pesanan_otw
+     where tanggal_wib = v_today
+       and status in ('sedang_otw','sudah_diambil')
+       and device_id = trim(p_device_id)
+  ) then
+    raise exception 'Perangkat ini sudah digunakan untuk memesan 1 tabung gas hari ini.';
+  end if;
+
+  select * into v_d from public.distribusi_gas where id = p_distribusi_id for update;
+  if not found then raise exception 'Distribusi tidak ditemukan'; end if;
+  if v_d.status = 'dijadwalkan' then raise exception 'Pembagian gas belum dibuka oleh agen'; end if;
+  if v_d.status = 'selesai' then raise exception 'Sesi distribusi sudah ditutup'; end if;
+  if v_d.status <> 'dibuka' or v_d.stok_sisa <= 0 then
+    raise exception 'Maaf, kuota online sudah habis. Warga tanpa HP tetap dilayani via kuota offline.';
+  end if;
+
+  update public.distribusi_gas
+     set stok_sisa    = stok_sisa - 1,
+         kode_counter = kode_counter + 1,
+         status       = case when stok_sisa - 1 = 0 then 'habis' else status end
+   where id = p_distribusi_id
+  returning * into v_d;
+
+  insert into public.pesanan_otw (
+    distribusi_id, pelanggan_id, nama_pelanggan, kode_booking,
+    jumlah, status, jalur, nik_hash, nik_last4, device_id,
+    tanggal_wib, kedaluwarsa_at
+  )
+  values (
+    p_distribusi_id, v_uid, v_user.nama,
+    '#GAS-' || lpad(v_d.kode_counter::text, 3, '0'),
+    1, 'sedang_otw', 'online', v_user.nik_hash, v_user.nik_last4,
+    nullif(trim(coalesce(p_device_id,'')), ''),
+    v_today, now() + interval '30 minutes'
+  )
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.batalkan_pesanan_otw(p_pesanan_id uuid)
+returns public.pesanan_otw
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_did uuid;
+  v_d   public.distribusi_gas;
+  v_p   public.pesanan_otw;
+begin
+  if v_uid is null then raise exception 'Sesi login tidak ditemukan'; end if;
+
+  select distribusi_id into v_did from public.pesanan_otw where id = p_pesanan_id;
+  if not found then raise exception 'Pesanan tidak ditemukan'; end if;
+
+  select * into v_d from public.distribusi_gas where id = v_did for update;
+  select * into v_p from public.pesanan_otw   where id = p_pesanan_id for update;
+
+  if v_p.pelanggan_id <> v_uid and not public.is_my_distribusi(v_did) then
+    raise exception 'Anda tidak berhak membatalkan pesanan ini';
+  end if;
+  if v_p.status <> 'sedang_otw' then
+    raise exception 'Pesanan sudah berstatus %', v_p.status;
+  end if;
+
+  update public.pesanan_otw
+     set status = 'dibatalkan', updated_at = now()
+   where id = p_pesanan_id
+  returning * into v_p;
+
+  if v_d.status in ('dibuka','habis') then
+    update public.distribusi_gas
+       set stok_sisa = least(stok_sisa + v_p.jumlah, coalesce(kuota_online, stok_awal)),
+           status    = case when status = 'habis' then 'dibuka' else status end
+     where id = v_did;
+  end if;
+
+  return v_p;
+end;
+$$;
+
+create or replace function public.tandai_sudah_ambil(p_pesanan_id uuid)
+returns public.pesanan_otw
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_p public.pesanan_otw;
+  v_d public.distribusi_gas;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'agen' then
+    raise exception 'Hanya Agen Gas yang dapat mengonfirmasi pengambilan';
+  end if;
+
+  perform public.kadaluarsakan_pesanan_otw();
+
+  select * into v_p from public.pesanan_otw where id = p_pesanan_id for update;
+  if not found then raise exception 'Pesanan tidak ditemukan'; end if;
+  if not public.is_my_distribusi(v_p.distribusi_id) then
+    raise exception 'Pesanan ini bukan milik pangkalan Anda';
+  end if;
+  if v_p.status = 'kedaluwarsa' then
+    raise exception 'Tiket sudah kedaluwarsa (lewat 30 menit). Pelanggan harus memesan ulang.';
+  end if;
+  if v_p.status <> 'sedang_otw' then
+    raise exception 'Pesanan sudah berstatus %', v_p.status;
+  end if;
+
+  update public.pesanan_otw
+     set status = 'sudah_diambil', updated_at = now()
+   where id = p_pesanan_id
+  returning * into v_p;
+
+  select * into v_d from public.distribusi_gas where id = v_p.distribusi_id;
+  if v_d.batch_id is not null then
+    update public.batch_pengiriman
+       set terjual_online = terjual_online + v_p.jumlah
+     where id = v_d.batch_id;
+  end if;
+
+  return v_p;
+end;
+$$;
