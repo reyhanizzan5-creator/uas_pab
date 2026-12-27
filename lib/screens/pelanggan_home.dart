@@ -15,6 +15,7 @@ import '../widgets/common_widgets.dart';
 import '../widgets/jadwal_widgets.dart';
 import '../widgets/logout_button.dart';
 import 'detail_distribusi_screen.dart';
+import 'tiket_otw_screen.dart';
 
 class PelangganHome extends StatefulWidget {
   final AppUser user;
@@ -273,6 +274,10 @@ class _PelangganHomeState extends State<PelangganHome> {
 
   void _bukaTiket(Pesanan ps) {
     Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => TiketOtwScreen(
+        pesananId: ps.id,
+        pangkalan: _pangkalanUntukPesanan(ps),
+      ),
     ));
   }
 

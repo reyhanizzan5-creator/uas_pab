@@ -12,6 +12,8 @@ import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/jadwal_widgets.dart';
 import '../widgets/v4_widgets.dart';
+import 'profil_verifikasi_dialog.dart';
+import 'tiket_otw_screen.dart';
 
 class DetailDistribusiScreen extends StatefulWidget {
   final String distribusiId;
@@ -55,6 +57,7 @@ class _DetailDistribusiScreenState extends State<DetailDistribusiScreen> {
       if (profile != null && !profile.identitasLengkap) {
         setState(() => _busy = false);
         final updated =
+            await showVerifikasiIdentitasDialog(context, user: profile);
         if (updated == null || !mounted) return;
         setState(() => _busy = true);
       }
@@ -86,6 +89,7 @@ class _DetailDistribusiScreenState extends State<DetailDistribusiScreen> {
   void _bukaTiket(String pesananId) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) =>
+          TiketOtwScreen(pesananId: pesananId, pangkalan: widget.pangkalan),
     ));
   }
 
