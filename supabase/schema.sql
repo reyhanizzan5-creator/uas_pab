@@ -750,3 +750,410 @@ begin
   return v_p;
 end;
 $$;
+
+-- bucket foto dan assign agen
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('foto-pangkalan', 'foto-pangkalan', true, 5242880, array['image/jpeg','image/png','image/webp']),
+  ('bukti-retur',    'bukti-retur',    true, 5242880, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists foto_pangkalan_select on storage.objects;
+drop policy if exists foto_pangkalan_insert on storage.objects;
+drop policy if exists foto_pangkalan_update on storage.objects;
+drop policy if exists foto_pangkalan_delete on storage.objects;
+create policy foto_pangkalan_select on storage.objects for select to authenticated
+  using (bucket_id = 'foto-pangkalan');
+create policy foto_pangkalan_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'foto-pangkalan'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+create policy foto_pangkalan_update on storage.objects for update to authenticated
+  using (
+    bucket_id = 'foto-pangkalan'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+create policy foto_pangkalan_delete on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'foto-pangkalan'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+
+drop policy if exists bukti_retur_select on storage.objects;
+drop policy if exists bukti_retur_insert on storage.objects;
+create policy bukti_retur_select on storage.objects for select to authenticated
+  using (
+    bucket_id = 'bukti-retur'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+create policy bukti_retur_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'bukti-retur'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+
+create or replace function public.assign_agen(p_pangkalan_id uuid, p_user_id uuid default null)
+returns public.agen_pangkalan
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_p    public.agen_pangkalan;
+  v_role text;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'admin' then
+    raise exception 'Hanya Admin yang dapat menghubungkan agen';
+  end if;
+
+  select * into v_p from public.agen_pangkalan where id = p_pangkalan_id for update;
+  if not found then raise exception 'Pangkalan tidak ditemukan'; end if;
+
+  if v_p.agen_user_id is not null and v_p.agen_user_id is distinct from p_user_id then
+    update public.users set role = 'pelanggan'
+      where id = v_p.agen_user_id and role = 'agen';
+    update public.agen_pangkalan set agen_user_id = null where id = p_pangkalan_id;
+  end if;
+
+  if p_user_id is not null then
+    select role into v_role from public.users where id = p_user_id;
+    if not found then raise exception 'Pengguna tidak ditemukan'; end if;
+    if v_role = 'admin' then raise exception 'Akun Admin tidak dapat dijadikan Agen'; end if;
+
+    update public.agen_pangkalan set agen_user_id = null
+      where agen_user_id = p_user_id and id <> p_pangkalan_id;
+
+    update public.users set role = 'agen' where id = p_user_id;
+    update public.agen_pangkalan set agen_user_id = p_user_id where id = p_pangkalan_id;
+  end if;
+
+  select * into v_p from public.agen_pangkalan where id = p_pangkalan_id;
+  return v_p;
+end;
+$$;
+
+-- rpc offline, batch, laporan, dashboard admin
+
+create or replace function public.jual_offline_warga(
+  p_distribusi_id uuid,
+  p_nama_warga    text,
+  p_nik_hash      text,
+  p_nik_last4     text,
+  p_alasan        text default 'tidak_punya_hp'
+)
+returns public.pesanan_otw
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_d     public.distribusi_gas;
+  v_row   public.pesanan_otw;
+  v_today date := (now() at time zone 'Asia/Jakarta')::date;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'agen' then
+    raise exception 'Hanya Agen Gas yang dapat mencatat penjualan offline';
+  end if;
+  if not public.is_my_distribusi(p_distribusi_id) then
+    raise exception 'Distribusi ini bukan milik pangkalan Anda';
+  end if;
+
+  if exists (
+    select 1 from public.pesanan_otw
+     where tanggal_wib = v_today
+       and status in ('sedang_otw','sudah_diambil')
+       and nik_hash = p_nik_hash
+  ) then
+    raise exception 'NIK ini sudah tercatat membeli 1 tabung gas hari ini (online/offline).';
+  end if;
+
+  select * into v_d from public.distribusi_gas where id = p_distribusi_id for update;
+  if v_d.stok_offline_sisa <= 0 then
+    raise exception 'Kuota khusus warga offline/gaptek sudah habis.';
+  end if;
+
+  update public.distribusi_gas
+     set stok_offline_sisa = stok_offline_sisa - 1,
+         offline_counter   = offline_counter + 1
+   where id = p_distribusi_id
+  returning * into v_d;
+
+  insert into public.pesanan_otw (
+    distribusi_id, pelanggan_id, nama_pelanggan, kode_booking,
+    jumlah, status, jalur, alasan_offline, nik_hash, nik_last4,
+    tanggal_wib, kedaluwarsa_at
+  )
+  values (
+    p_distribusi_id, null, trim(p_nama_warga),
+    '#OFF-' || lpad(v_d.offline_counter::text, 3, '0'),
+    1, 'sudah_diambil', 'offline', p_alasan, p_nik_hash, p_nik_last4,
+    v_today, now()
+  )
+  returning * into v_row;
+
+  if v_d.batch_id is not null then
+    update public.batch_pengiriman
+       set terjual_offline = terjual_offline + 1
+     where id = v_d.batch_id;
+  end if;
+
+  insert into public.log_audit (actor_id, aksi, entitas, entitas_id, detail)
+  values (auth.uid(), 'jual_offline_warga', 'pesanan_otw', v_row.id,
+          jsonb_build_object('kode', v_row.kode_booking, 'alasan', p_alasan, 'nik_last4', p_nik_last4));
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.buat_batch_pengiriman(
+  p_stok_awal integer,
+  p_masa_hari integer default 3,
+  p_catatan   text default null
+)
+returns public.batch_pengiriman
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_p    public.agen_pangkalan;
+  v_row  public.batch_pengiriman;
+  v_kode text;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'agen' then
+    raise exception 'Hanya Agen yang dapat mencatat batch masuk';
+  end if;
+
+  select * into v_p from public.agen_pangkalan where agen_user_id = auth.uid();
+  if not found then raise exception 'Akun Anda belum dihubungkan ke pangkalan'; end if;
+
+  v_kode := 'BCH-' || to_char(now() at time zone 'Asia/Jakarta', 'YYYYMMDD-HH24MI');
+
+  insert into public.batch_pengiriman (
+    agen_id, kode_batch, stok_awal, tanggal_datang, batas_akhir, catatan_retur
+  )
+  values (
+    v_p.id, v_kode, p_stok_awal, now(),
+    now() + make_interval(days => greatest(1, least(p_masa_hari, 14))),
+    p_catatan
+  )
+  returning * into v_row;
+
+  insert into public.log_audit (actor_id, aksi, entitas, entitas_id, detail)
+  values (auth.uid(), 'buat_batch', 'batch_pengiriman', v_row.id,
+          jsonb_build_object('kode_batch', v_kode, 'stok_awal', p_stok_awal, 'masa_hari', p_masa_hari));
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.tutup_batch_rekonsiliasi(
+  p_batch_id       uuid,
+  p_retur_penyalur integer,
+  p_tabung_kosong  integer,
+  p_tabung_rusak   integer,
+  p_catatan        text default null,
+  p_foto_path      text default null
+)
+returns public.batch_pengiriman
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_b       public.batch_pengiriman;
+  v_selisih integer;
+  v_status  text;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'agen' then
+    raise exception 'Hanya Agen yang dapat menutup batch';
+  end if;
+
+  select * into v_b from public.batch_pengiriman where id = p_batch_id for update;
+  if not found then raise exception 'Batch tidak ditemukan'; end if;
+  if v_b.agen_id <> public.get_my_pangkalan_id() then
+    raise exception 'Batch ini bukan milik pangkalan Anda';
+  end if;
+
+  v_selisih := v_b.stok_awal - (v_b.terjual_online + v_b.terjual_offline + greatest(0, p_retur_penyalur) + greatest(0, p_tabung_rusak));
+  v_status  := case when v_selisih = 0 then 'selesai' else 'perlu_audit' end;
+
+  update public.batch_pengiriman
+     set retur_penyalur        = greatest(0, p_retur_penyalur),
+         tabung_kosong_kembali = greatest(0, p_tabung_kosong),
+         tabung_rusak          = greatest(0, p_tabung_rusak),
+         selisih               = v_selisih,
+         status                = v_status,
+         catatan_retur         = p_catatan,
+         foto_bukti_path       = p_foto_path,
+         ditutup_at            = now()
+   where id = p_batch_id
+  returning * into v_b;
+
+  insert into public.log_audit (actor_id, aksi, entitas, entitas_id, detail)
+  values (auth.uid(), 'tutup_batch_rekonsiliasi', 'batch_pengiriman', v_b.id,
+          jsonb_build_object('selisih', v_selisih, 'status', v_status, 'retur', p_retur_penyalur));
+
+  return v_b;
+end;
+$$;
+
+create or replace function public.verifikasi_batch_admin(
+  p_batch_id uuid,
+  p_status   text,
+  p_catatan  text default null
+)
+returns public.batch_pengiriman
+language plpgsql security definer
+set search_path = public
+as $$
+declare v_b public.batch_pengiriman;
+begin
+  if public.get_my_role() is distinct from 'admin' then
+    raise exception 'Hanya Admin yang dapat memverifikasi audit batch';
+  end if;
+  update public.batch_pengiriman
+     set status = p_status,
+         catatan_retur = coalesce(p_catatan, catatan_retur)
+   where id = p_batch_id
+  returning * into v_b;
+  return v_b;
+end;
+$$;
+
+create or replace function public.kirim_laporan_penyimpangan(
+  p_agen_id   uuid,
+  p_kategori  text,
+  p_deskripsi text
+)
+returns public.laporan_penyimpangan
+language plpgsql security definer
+set search_path = public
+as $$
+declare v_row public.laporan_penyimpangan;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  insert into public.laporan_penyimpangan (agen_id, pelapor_id, kategori, deskripsi)
+  values (p_agen_id, auth.uid(), p_kategori, trim(p_deskripsi))
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+
+create or replace function public.proses_laporan_admin(
+  p_laporan_id uuid,
+  p_status     text,
+  p_catatan    text default null
+)
+returns public.laporan_penyimpangan
+language plpgsql security definer
+set search_path = public
+as $$
+declare v_row public.laporan_penyimpangan;
+begin
+  if public.get_my_role() is distinct from 'admin' then
+    raise exception 'Hanya Admin yang dapat memproses laporan';
+  end if;
+  update public.laporan_penyimpangan
+     set status = p_status,
+         catatan_admin = coalesce(p_catatan, catatan_admin)
+   where id = p_laporan_id
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+
+create or replace function public.jumlah_follower()
+returns integer
+language sql stable security definer
+set search_path = public
+as $$
+  select count(*)::int from public.follow_agen
+  where agen_id = public.get_my_pangkalan_id();
+$$;
+
+create or replace function public.dashboard_admin()
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_hari_ini date := (now() at time zone 'Asia/Jakarta')::date;
+  v jsonb;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'admin' then
+    raise exception 'Hanya Admin yang dapat melihat dashboard';
+  end if;
+
+  perform public.kadaluarsakan_pesanan_otw();
+
+  select jsonb_build_object(
+    'pangkalan_total',        (select count(*) from public.agen_pangkalan),
+    'pangkalan_aktif',        (select count(*) from public.agen_pangkalan where status_aktif),
+    'pangkalan_tanpa_agen',   (select count(*) from public.agen_pangkalan where agen_user_id is null),
+    'pangkalan_tanpa_lokasi', (select count(*) from public.agen_pangkalan where latitude is null or longitude is null),
+    'pangkalan_tanpa_foto',   (select count(*) from public.agen_pangkalan where foto_path is null),
+    'agen_total',             (select count(*) from public.users where role = 'agen'),
+    'pelanggan_total',        (select count(*) from public.users where role = 'pelanggan'),
+    'follow_total',           (select count(*) from public.follow_agen),
+    'sesi_total',             (select count(*) from public.distribusi_gas),
+    'sesi_berjalan',          (select count(*) from public.distribusi_gas where status in ('dibuka','habis')),
+    'sesi_dijadwalkan',       (select count(*) from public.distribusi_gas where status = 'dijadwalkan'),
+    'stok_tersisa_live',      (select coalesce(sum(stok_sisa), 0) from public.distribusi_gas where status in ('dibuka','habis')),
+    'stok_offline_live',      (select coalesce(sum(stok_offline_sisa), 0) from public.distribusi_gas where status in ('dibuka','habis')),
+    'pesanan_total',          (select count(*) from public.pesanan_otw),
+    'pesanan_otw',            (select count(*) from public.pesanan_otw where status = 'sedang_otw'),
+    'pesanan_diambil',        (select count(*) from public.pesanan_otw where status = 'sudah_diambil'),
+    'pesanan_batal',          (select count(*) from public.pesanan_otw where status = 'dibatalkan'),
+    'pesanan_kedaluwarsa',    (select count(*) from public.pesanan_otw where status = 'kedaluwarsa'),
+    'terjual_offline',        (select count(*) from public.pesanan_otw where jalur = 'offline'),
+    'batch_aktif',            (select count(*) from public.batch_pengiriman where status = 'aktif'),
+    'batch_perlu_audit',      (select count(*) from public.batch_pengiriman where status = 'perlu_audit'),
+    'selisih_total',          (select coalesce(sum(abs(selisih)), 0) from public.batch_pengiriman where status = 'perlu_audit'),
+    'laporan_baru',           (select count(*) from public.laporan_penyimpangan where status = 'baru'),
+    'harian', (
+      select coalesce(jsonb_agg(
+               jsonb_build_object(
+                 'tanggal',    to_char(g.d, 'YYYY-MM-DD'),
+                 'diambil',    coalesce(s.diambil, 0),
+                 'dibatalkan', coalesce(s.batal, 0))
+               order by g.d), '[]'::jsonb)
+      from generate_series(v_hari_ini - 6, v_hari_ini, interval '1 day') as g(d)
+      left join (
+        select (created_at at time zone 'Asia/Jakarta')::date as tgl,
+               count(*) filter (where status = 'sudah_diambil') as diambil,
+               count(*) filter (where status in ('dibatalkan','kedaluwarsa')) as batal
+        from public.pesanan_otw
+        where (created_at at time zone 'Asia/Jakarta')::date >= v_hari_ini - 6
+        group by 1
+      ) s on s.tgl = g.d::date
+    ),
+    'top_pangkalan', (
+      select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb)
+      from (
+        select p.nama_pangkalan as nama,
+               count(o.id) filter (where o.status = 'sudah_diambil') as diambil
+        from public.agen_pangkalan p
+        left join public.distribusi_gas d on d.agen_id = p.id
+        left join public.pesanan_otw o    on o.distribusi_id = d.id
+        group by p.id, p.nama_pangkalan
+        order by diambil desc, p.nama_pangkalan
+        limit 5
+      ) x
+    )
+  ) into v;
+
+  return v;
+end;
+$$;
