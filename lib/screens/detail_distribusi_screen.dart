@@ -12,6 +12,7 @@ import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/jadwal_widgets.dart';
 import '../widgets/v4_widgets.dart';
+import 'lapor_penyimpangan_screen.dart';
 import 'profil_verifikasi_dialog.dart';
 import 'tiket_otw_screen.dart';
 
@@ -95,6 +96,7 @@ class _DetailDistribusiScreenState extends State<DetailDistribusiScreen> {
 
   void _lapor() {
     Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => LaporPenyimpanganScreen(pangkalan: widget.pangkalan),
     ));
   }
 

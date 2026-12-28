@@ -13,7 +13,9 @@ import '../widgets/common_widgets.dart';
 import '../widgets/logout_button.dart';
 import '../widgets/pesanan_agen_list.dart';
 import '../widgets/v4_widgets.dart';
+import 'batch_agen_tab.dart';
 import 'jadwal_agen_screen.dart';
+import 'offline_warga_sheet.dart';
 
 class AgenHome extends StatefulWidget {
   final AppUser user;
@@ -274,6 +276,7 @@ class _AgenHomeState extends State<AgenHome> {
                         _tabSesi(p),
                         _tabPesanan(),
                         JadwalAgenScreen(pangkalan: p, tampilAppBar: false),
+                        BatchAgenTab(pangkalan: p),
                         _tabPangkalan(p),
                       ],
                     ),
@@ -438,6 +441,10 @@ class _AgenHomeState extends State<AgenHome> {
                 onPressed: _busy || d.stokOfflineSisa <= 0
                     ? null
                     : () async {
+                        final res = await showJualOfflineSheet(
+                          context,
+                          distribusi: d,
+                        );
                         if (res != null && mounted) {
                           showSnack(context,
                               'Warga offline dicatat: ${res.kodeBooking} (${res.namaPelanggan}).');
