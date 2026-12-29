@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../config/app_theme.dart';
 import '../models/batch_pengiriman.dart';
 import '../models/pangkalan.dart';
+import '../services/foto_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
@@ -369,6 +370,7 @@ class _RekonsiliasiBatchDialogState extends State<_RekonsiliasiBatchDialog> {
   late final TextEditingController _kosong;
   final _rusak = TextEditingController(text: '0');
   final _catatan = TextEditingController();
+  FotoTerpilih? _buktiFoto;
   bool _saving = false;
 
   @override
@@ -395,6 +397,7 @@ class _RekonsiliasiBatchDialogState extends State<_RekonsiliasiBatchDialog> {
 
   Future<void> _pilihFotoBukti() async {
     try {
+      final f = await FotoService.pilihDariGaleri();
       if (f != null && mounted) setState(() => _buktiFoto = f);
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e), isError: true);

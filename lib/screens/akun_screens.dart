@@ -2,10 +2,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../config/app_config.dart';
 import '../config/app_theme.dart';
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../services/foto_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/avatar_pengguna.dart';
@@ -69,18 +69,78 @@ class _LupaSandiState extends State<LupaSandiScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => _halaman('Lupa kata sandi', [
-        const Text('Kami akan mengirim tautan pengaturan ulang ke email Anda.'),
-        const SizedBox(height: 16),
-        _isian(_email, 'Email', sandi: false),
-        FilledButton(
-            onPressed: _proses ? null : _kirim,
-            child: Text(_proses ? 'Mengirim…' : 'Kirim tautan')),
-      ]);
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: AppTheme.latar,
+        appBar: AppBar(title: const Text('Lupa kata sandi')),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Card(
+                elevation: 4,
+                shadowColor: Colors.black12,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: const BoxDecoration(
+                            color: AppTheme.hijauLembut,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.lock_reset_rounded,
+                            size: 32,
+                            color: AppTheme.hijauTua,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Reset Password',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.teksUtama,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          prefixIcon: Icon(Icons.email_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton(
+                        onPressed: _proses ? null : _kirim,
+                        child: Text(_proses ? 'Mengirim…' : 'Kirim tautan'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
+/// Dipakai untuk ubah sandi (dari Akun) dan pemulihan (dari tautan email).
 class SandiBaruScreen extends StatefulWidget {
-  final VoidCallback? onSelesai;
+  final VoidCallback? onSelesai; // terisi = mode pemulihan
   const SandiBaruScreen({super.key, this.onSelesai});
   @override
   State<SandiBaruScreen> createState() => _SandiBaruState();
@@ -207,6 +267,9 @@ class _AkunState extends State<AkunScreen> {
         await svc.hapusFotoProfil();
         if (mounted) showSnack(context, 'Foto profil dihapus.');
       } else {
+        final foto = await FotoService.pilih(
+            pilihan == 'kamera' ? ImageSource.camera : ImageSource.gallery,
+            maksSisi: 720);
         if (foto == null) return;
         await svc.gantiFotoProfil(foto.bytes, foto.ext, foto.contentType);
         if (mounted) showSnack(context, 'Foto profil diperbarui.');
@@ -258,6 +321,35 @@ class _AkunState extends State<AkunScreen> {
             if (user != null) ...[
               const SizedBox(height: 10),
               StatusChip(label: user.role, color: AppTheme.hijauTabung),
+              const SizedBox(height: 10),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.latar,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.garisHalus),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.badge_outlined,
+                        size: 16, color: AppTheme.hijauTua),
+                    const SizedBox(width: 6),
+                    Text(
+                      (user.nikLast4 != null && user.nikLast4!.isNotEmpty)
+                          ? 'NIK: ••••••••••••${user.nikLast4}'
+                          : 'NIK: Belum terdaftar',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.teksUtama,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
             if (bolehFoto)
               TextButton(
@@ -289,37 +381,6 @@ class _AkunState extends State<AkunScreen> {
         _menu(Icons.lock_reset, 'Ubah kata sandi', () {
           Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const SandiBaruScreen()));
-        }),
-        _menu(Icons.help_outline, 'Bantuan', () {
-          showDialog<void>(
-            context: context,
-            builder: (_) => const AlertDialog(
-              title: Text('Cara mengambil gas'),
-              content: Text('1. Ikuti pangkalan terdekat.\n'
-                  '2. Tunggu notifikasi gas dibuka.\n'
-                  '3. Pesan tiket OTW.\n'
-                  '4. Datang dalam ${AppConfig.tiketBatasMenit} menit.'),
-            ),
-          );
-        }),
-        _menu(Icons.info_outline, 'Tentang aplikasi', () {
-          showDialog<void>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              icon: const Icon(Icons.propane_tank_rounded,
-                  color: AppTheme.hijauTabung, size: 40),
-              title: const Text('SiGas Sungailiat'),
-              content: const Text(
-                'Tahu kapan gas elpiji dibagikan, amankan jatah sebelum berangkat.\n\nVersi 1.1.0',
-                textAlign: TextAlign.center,
-              ),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: const Text('Tutup')),
-              ],
-            ),
-          );
         }),
         _menu(Icons.logout_rounded, 'Keluar', _keluar),
       ]),

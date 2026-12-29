@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../config/app_theme.dart';
 import '../models/app_user.dart';
+import '../services/device_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 
@@ -100,6 +101,7 @@ class _VerifikasiIdentitasDialogState
                   prefixIcon: Icon(Icons.phone_outlined),
                 ),
                 validator: (v) {
+                  if (!DeviceService.isValidPhone(v ?? '')) {
                     return 'Nomor HP tidak valid';
                   }
                   return null;
@@ -116,6 +118,7 @@ class _VerifikasiIdentitasDialogState
                   prefixIcon: Icon(Icons.badge_outlined),
                 ),
                 validator: (v) {
+                  if (!DeviceService.isValidNik(v ?? '')) {
                     return 'NIK harus tepat 16 digit angka';
                   }
                   return null;

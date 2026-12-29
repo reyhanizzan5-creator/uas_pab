@@ -227,12 +227,14 @@ language plpgsql security definer
 set search_path = public
 as $$
 begin
-  insert into public.users (id, nama, email, role)
+  insert into public.users (id, nama, email, role, nik_hash, nik_last4)
   values (
     new.id,
     coalesce(nullif(trim(new.raw_user_meta_data->>'nama'), ''), split_part(new.email, '@', 1)),
     new.email,
-    'pelanggan'
+    'pelanggan',
+    nullif(trim(new.raw_user_meta_data->>'nik_hash'), ''),
+    nullif(left(regexp_replace(coalesce(new.raw_user_meta_data->>'nik_last4', ''), '\D', '', 'g'), 4), '')
   )
   on conflict (id) do nothing;
   return new;
@@ -1157,3 +1159,66 @@ begin
   return v;
 end;
 $$;
+
+-- rpc foto pangkalan
+
+create or replace function public.set_foto_pangkalan(p_pangkalan_id uuid, p_path text)
+returns public.agen_pangkalan
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_role text := public.get_my_role();
+  v_p    public.agen_pangkalan;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+
+  if v_role = 'agen' then
+    if p_pangkalan_id is distinct from public.get_my_pangkalan_id() then
+      raise exception 'Anda hanya dapat mengubah foto pangkalan Anda sendiri';
+    end if;
+  elsif v_role is distinct from 'admin' then
+    raise exception 'Anda tidak berhak mengubah foto pangkalan';
+  end if;
+
+  if p_path is not null and p_path not like (p_pangkalan_id::text || '/%') then
+    raise exception 'Path foto tidak valid';
+  end if;
+
+  update public.agen_pangkalan set foto_path = p_path
+   where id = p_pangkalan_id
+  returning * into v_p;
+  if not found then raise exception 'Pangkalan tidak ditemukan'; end if;
+  return v_p;
+end;
+$$;
+
+-- foto profil
+
+alter table public.users add column if not exists foto_path text;
+
+alter table public.users drop constraint if exists users_foto_path_milik_sendiri;
+alter table public.users add constraint users_foto_path_milik_sendiri
+  check (foto_path is null or foto_path like id::text || '/%');
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('foto-profil', 'foto-profil', true, 5242880,
+        array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists foto_profil_select on storage.objects;
+create policy foto_profil_select on storage.objects for select to authenticated
+  using (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists foto_profil_insert on storage.objects;
+create policy foto_profil_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists foto_profil_delete on storage.objects;
+create policy foto_profil_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
+
+notify pgrst, 'reload schema';

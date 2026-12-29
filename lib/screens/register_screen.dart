@@ -1,9 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/auth_service.dart';
+import '../services/device_service.dart';
 import '../utils/ui_helpers.dart';
-import '../widgets/tabung_gas.dart';
-import '../widgets/v4_widgets.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -15,6 +15,7 @@ class RegisterScreen extends StatefulWidget {
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nama = TextEditingController();
+  final _nik = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _konfirmasi = TextEditingController();
@@ -24,6 +25,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void dispose() {
     _nama.dispose();
+    _nik.dispose();
     _email.dispose();
     _password.dispose();
     _konfirmasi.dispose();
@@ -35,14 +37,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _loading = true);
     try {
+      final nikHash = DeviceService.hashNik(_nik.text);
+      final nikLast4 = DeviceService.nikLast4(_nik.text);
       final res = await AuthService.instance.signUp(
         nama: _nama.text,
         email: _email.text,
         password: _password.text,
+        nikHash: nikHash,
+        nikLast4: nikLast4,
       );
       if (!mounted) return;
       if (res.session != null) {
-
+        // Langsung login: tutup layar register, AuthGate menampilkan Home.
         Navigator.of(context).popUntil((r) => r.isFirst);
       } else {
         await showDialog<void>(
@@ -100,19 +106,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Center(child: TabungGas(tinggi: 72)),
-                    const SizedBox(height: 12),
                     const Text(
                       'Buat akun pelanggan',
                       textAlign: TextAlign.center,
                       style:
-                          TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 12),
-                    const InfoBanner(
-                      icon: Icons.info_outline_rounded,
-                      text:
-                          'Akun baru terdaftar sebagai Pelanggan. Peran Agen diberikan oleh Admin.',
+                          TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 20),
                     TextFormField(
@@ -127,6 +125,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         final s = (v ?? '').trim();
                         if (s.isEmpty) return 'Nama wajib diisi';
                         if (s.length < 3) return 'Nama minimal 3 karakter';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _nik,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(16),
+                      ],
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'NIK warga (16 digit)',
+                        hintText: 'Contoh: 1901xxxxxxxxxxxx',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                        helperText: 'Disimpan terenkripsi (SHA-256), bukan NIK asli.',
+                      ),
+                      validator: (v) {
+                        if (!DeviceService.isValidNik(v ?? '')) {
+                          return 'NIK wajib 16 digit angka';
+                        }
                         return null;
                       },
                     ),

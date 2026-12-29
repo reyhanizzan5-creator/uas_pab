@@ -1,6 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
+import 'onesignal_service.dart';
+import 'realtime_notification_service.dart';
 
 class AuthService {
   AuthService._();
@@ -26,17 +28,24 @@ class AuthService {
     required String nama,
     required String email,
     required String password,
+    String? nikHash,
+    String? nikLast4,
   }) {
     return _db.auth
         .signUp(
           email: email.trim(),
           password: password,
           emailRedirectTo: AppConfig.emailRedirectUrl,
-          data: {'nama': nama.trim()},
+          data: {
+            'nama': nama.trim(),
+            if (nikHash != null && nikHash.isNotEmpty) 'nik_hash': nikHash,
+            if (nikLast4 != null && nikLast4.isNotEmpty) 'nik_last4': nikLast4,
+          },
         )
         .timeout(_timeout);
   }
 
+  /// Kirim ulang tautan konfirmasi email menggunakan URL redirect produksi/deep link.
   Future<void> resendConfirmation(String email) {
     return _db.auth
         .resend(
@@ -57,6 +66,8 @@ class AuthService {
       .timeout(_timeout);
 
   Future<void> signOut() async {
+    await RealtimeNotificationService.instance.stop();
+    await OneSignalService.instance.logout();
     await _db.auth.signOut();
   }
 }

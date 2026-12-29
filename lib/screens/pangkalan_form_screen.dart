@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../config/app_theme.dart';
 import '../models/pangkalan.dart';
+import '../services/foto_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/peta_widgets.dart';
@@ -21,6 +22,7 @@ class _PangkalanFormScreenState extends State<PangkalanFormScreen> {
   late final TextEditingController _alamat;
   late bool _aktif;
   LatLng? _titik;
+  FotoTerpilih? _fotoBaru;
   bool _hapusFoto = false;
   bool _saving = false;
 
@@ -51,6 +53,7 @@ class _PangkalanFormScreenState extends State<PangkalanFormScreen> {
 
   Future<void> _pilihFoto() async {
     try {
+      final f = await FotoService.pilihDariGaleri();
       if (f != null && mounted) {
         setState(() {
           _fotoBaru = f;
@@ -80,7 +83,10 @@ class _PangkalanFormScreenState extends State<PangkalanFormScreen> {
       try {
         final lama = widget.pangkalan?.fotoPath;
         if (_fotoBaru != null) {
+          await FotoService.ganti(
+              pangkalanId: id, foto: _fotoBaru!, fotoLama: lama);
         } else if (_hapusFoto && lama != null) {
+          await FotoService.hapus(pangkalanId: id, fotoLama: lama);
         }
       } catch (e) {
         pesanFoto = friendlyError(e);

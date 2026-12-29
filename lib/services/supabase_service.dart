@@ -12,6 +12,7 @@ import '../models/jadwal.dart';
 import '../models/laporan_penyimpangan.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
+import 'device_service.dart';
 
 class SupabaseService {
   SupabaseService._();
@@ -82,6 +83,9 @@ class SupabaseService {
     required String noHpRaw,
     required String nikRaw,
   }) async {
+    final hp = DeviceService.normalizePhone(noHpRaw);
+    final hash = DeviceService.hashNik(nikRaw);
+    final last4 = DeviceService.nikLast4(nikRaw);
     final res = await _t(_db.rpc('set_identitas_warga', params: {
       'p_no_hp': hp,
       'p_nik_hash': hash,
@@ -368,6 +372,8 @@ class SupabaseService {
     final res = await _t(_db.rpc('jual_offline_warga', params: {
       'p_distribusi_id': distribusiId,
       'p_nama_warga': namaWarga.trim(),
+      'p_nik_hash': DeviceService.hashNik(nikRaw),
+      'p_nik_last4': DeviceService.nikLast4(nikRaw),
       'p_alasan': alasanOffline,
     }));
     return Pesanan.fromMap(_asMap(res));
@@ -526,6 +532,7 @@ class SupabaseService {
   }
 
   Future<Pesanan> klaimGas(String distribusiId) async {
+    final deviceId = await DeviceService.getDeviceId();
     final res = await _t(_db.rpc('klaim_gas', params: {
       'p_distribusi_id': distribusiId,
       'p_device_id': deviceId,

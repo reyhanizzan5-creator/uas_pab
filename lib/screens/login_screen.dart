@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../config/app_theme.dart';
 import '../services/auth_service.dart';
 import '../utils/ui_helpers.dart';
-import '../widgets/tabung_gas.dart';
 import 'akun_screens.dart';
 import 'register_screen.dart';
 
@@ -36,7 +35,6 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await AuthService.instance
           .signIn(email: _email.text, password: _password.text);
-
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e), isError: true);
     } finally {
@@ -46,79 +44,179 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tinggi = MediaQuery.of(context).size.height;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
+        backgroundColor: AppTheme.latar,
         body: SingleChildScrollView(
-          child: Column(
-            children: [
-              _kepala(),
-              Transform.translate(
-                offset: const Offset(0, -36),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 460),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _kartuMasuk(),
-                          const SizedBox(height: 20),
-                          _ajakanDaftar(),
-                          const SizedBox(height: 6),
-                          Center(
-                            child: TextButton(
-                              onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                      builder: (_) => LupaSandiScreen(
-                                          email: _email.text))),
-                              child: const Text('Lupa kata sandi?'),
-                            ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: tinggi),
+            child: IntrinsicHeight(
+              child: Column(
+                children: [
+                  _kepala(),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Transform.translate(
+                                offset: const Offset(0, -34),
+                                child: _kartuMasuk(),
+                              ),
+                              Transform.translate(
+                                offset: const Offset(0, -18),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        TextButton(
+                                          onPressed: _loading
+                                              ? null
+                                              : () => Navigator.of(context)
+                                                  .push(MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          const RegisterScreen())),
+                                          child: const Text(
+                                            'Daftar akun baru',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                        const Text(
+                                          '•',
+                                          style: TextStyle(
+                                              color: AppTheme.teksSekunder),
+                                        ),
+                                        TextButton(
+                                          onPressed: () => Navigator.of(context)
+                                              .push(MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      LupaSandiScreen(
+                                                          email: _email.text))),
+                                          child: const Text(
+                                            'Lupa kata sandi?',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 18),
+                                    _fiturStrip(),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 20),
+                    child: Text(
+                      'SiGas • Sungailiat, Kab. Bangka',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.teksSekunder,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _kepala() => Container(
-        width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: AppTheme.gradien,
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)),
-        ),
-        child: const SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(28, 24, 28, 60),
-            child: Column(
-              children: [
-                TabungGas(tinggi: 96),
-                SizedBox(height: 12),
-                Text(
-                  'SiGas',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 34,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5),
+  Widget _kepala() => ClipRRect(
+        borderRadius:
+            const BorderRadius.vertical(bottom: Radius.circular(36)),
+        child: Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(gradient: AppTheme.gradien),
+          child: Stack(
+            children: [
+              Positioned(
+                top: -40,
+                right: -30,
+                child: Container(
+                  width: 150,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
                 ),
-                SizedBox(height: 4),
-                Text(
-                  'Tahu kapan gas elpiji dibagikan, amankan jatah sebelum berangkat.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, height: 1.4),
+              ),
+              Positioned(
+                bottom: -24,
+                left: -24,
+                child: Container(
+                  width: 120,
+                  height: 120,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.06),
+                  ),
                 ),
-              ],
-            ),
+              ),
+              SafeArea(
+                bottom: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 48, 28, 72),
+                    child: Column(
+                      children: [
+                        const Text(
+                          'SiGas',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 50,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: const Text(
+                            'Pesan & Beli Gas',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -127,17 +225,22 @@ class _LoginScreenState extends State<LoginScreen> {
         margin: EdgeInsets.zero,
         elevation: 6,
         shadowColor: Colors.black26,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(22),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Masuk ke akun Anda',
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 16),
+                const Text(
+                  'Masuk ke akun Anda',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 18),
                 TextFormField(
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
@@ -199,26 +302,40 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       );
 
-  Widget _ajakanDaftar() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _fiturStrip() => Row(
         children: [
-          const Text('Belum punya akun?',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppTheme.teksSekunder)),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFA34F00),
-              backgroundColor: AppTheme.jinggaLembut,
-              side: const BorderSide(color: AppTheme.jinggaApi, width: 1.6),
-            ),
-            onPressed: _loading
-                ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const RegisterScreen())),
-            icon: const Icon(Icons.person_add_alt_1_rounded),
-            label: const Text('Daftar akun baru'),
-          ),
+          _itemFitur(Icons.inventory_2_outlined, 'Stok\nReal-time'),
+          const SizedBox(width: 10),
+          _itemFitur(Icons.map_outlined, 'Peta\nSungailiat'),
+          const SizedBox(width: 10),
+          _itemFitur(Icons.confirmation_number_outlined, 'Antrean\nRapi'),
         ],
+      );
+
+  Widget _itemFitur(IconData icon, String label) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.garisHalus),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 22, color: AppTheme.hijauTabung),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.teksUtama,
+                ),
+              ),
+            ],
+          ),
+        ),
       );
 }

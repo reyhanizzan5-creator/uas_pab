@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/distribusi.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
+import '../services/foto_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
@@ -211,8 +212,11 @@ class _AgenHomeState extends State<AgenHome> {
     final p = _pangkalan;
     if (p == null) return;
     try {
+      final foto = await FotoService.pilihDariGaleri();
       if (foto == null) return;
       setState(() => _busy = true);
+      await FotoService.ganti(
+          pangkalanId: p.id, foto: foto, fotoLama: p.fotoPath);
       await _muatPangkalanSaja();
       if (mounted) showSnack(context, 'Foto pangkalan diperbarui.');
     } catch (e) {
@@ -235,6 +239,7 @@ class _AgenHomeState extends State<AgenHome> {
     if (!ok) return;
     setState(() => _busy = true);
     try {
+      await FotoService.hapus(pangkalanId: p.id, fotoLama: p.fotoPath);
       await _muatPangkalanSaja();
       if (mounted) showSnack(context, 'Foto dihapus.');
     } catch (e) {
