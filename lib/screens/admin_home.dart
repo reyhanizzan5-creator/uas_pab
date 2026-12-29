@@ -13,6 +13,7 @@ import '../utils/ui_helpers.dart';
 import '../widgets/avatar_pengguna.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/logout_button.dart';
+import '../widgets/peta_widgets.dart';
 import 'admin_audit_tab.dart';
 import 'pangkalan_form_screen.dart';
 
@@ -219,6 +220,12 @@ class _AdminHomeState extends State<AdminHome> {
                     _tabDashboard(),
                     _tabPangkalan(),
                     _petaDibuka
+                        ? PetaPangkalanView(
+                            pangkalan: _pangkalan,
+                            distribusiTerbaru: _sesiPerPangkalan,
+                            aksiLabel: 'Ubah data pangkalan',
+                            onAksi: _tambahAtauUbah,
+                          )
                         : const SizedBox.shrink(),
                     _tabPengguna(),
                     AdminAuditTab(onChanged: () => _load(senyap: true)),
@@ -544,6 +551,7 @@ class _AdminHomeState extends State<AdminHome> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              PangkalanFoto(url: p.fotoUrl, width: 84, height: 84, radius: 16),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

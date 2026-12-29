@@ -12,6 +12,7 @@ import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/logout_button.dart';
 import '../widgets/pesanan_agen_list.dart';
+import '../widgets/peta_widgets.dart';
 import '../widgets/v4_widgets.dart';
 import 'batch_agen_tab.dart';
 import 'jadwal_agen_screen.dart';
@@ -534,6 +535,12 @@ class _AgenHomeState extends State<AgenHome> {
           clipBehavior: Clip.antiAlias,
           child: Stack(
             children: [
+              PangkalanFoto(
+                url: p.fotoUrl,
+                width: double.infinity,
+                height: 200,
+                radius: 0,
+              ),
               Positioned(
                 top: 12,
                 right: 12,
@@ -637,6 +644,7 @@ class _AgenHomeState extends State<AgenHome> {
         ),
         const SectionTitle('Lokasi di peta'),
         if (p.titik != null)
+          MiniPeta(titik: p.titik!, height: 190)
         else
           const Card(
             child: Padding(

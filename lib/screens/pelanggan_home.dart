@@ -9,11 +9,13 @@ import '../models/distribusi.dart';
 import '../models/jadwal.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
+import '../services/lokasi_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/jadwal_widgets.dart';
 import '../widgets/logout_button.dart';
+import '../widgets/peta_widgets.dart';
 import 'detail_distribusi_screen.dart';
 import 'tiket_otw_screen.dart';
 
@@ -165,6 +167,7 @@ class _PelangganHomeState extends State<PelangganHome> {
 
   double? _jarakKe(Pangkalan p) {
     if (_posisiSaya == null || p.titik == null) return null;
+    return LokasiService.instance.jarakMeter(_posisiSaya!, p.titik!);
   }
 
   Future<void> _toggleFollow(Pangkalan p) async {
@@ -241,6 +244,7 @@ class _PelangganHomeState extends State<PelangganHome> {
     }
     if (_posisiSaya == null) {
       setState(() => _mencariPosisi = true);
+      final hasil = await LokasiService.instance.ambilPosisi();
       if (!mounted) return;
       setState(() => _mencariPosisi = false);
       if (!hasil.ok) {
@@ -297,6 +301,11 @@ class _PelangganHomeState extends State<PelangganHome> {
                 if (p.fotoUrl != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
+                    child: PangkalanFoto(
+                        url: p.fotoUrl,
+                        width: double.infinity,
+                        height: 150,
+                        radius: 16),
                   ),
                 Text(p.namaPangkalan,
                     style: Theme.of(ctx)
@@ -346,6 +355,16 @@ class _PelangganHomeState extends State<PelangganHome> {
                   children: [
                     _tabBeranda(),
                     _petaDibuka
+                        ? PetaPangkalanView(
+                            pangkalan: _pangkalan,
+                            distribusiTerbaru: _terbaruPerPangkalan,
+                            aksiLabel: 'Lihat detail & jadwal',
+                            onAksi: _bukaPangkalan,
+                            posisiSaya: _posisiSaya,
+                            onPosisiBaru: (p) {
+                              if (mounted) setState(() => _posisiSaya = p);
+                            },
+                          )
                         : const SizedBox.shrink(),
                     _tabCari(),
                     _tabRiwayat(),
@@ -497,6 +516,7 @@ class _PelangganHomeState extends State<PelangganHome> {
                       border: Border.all(color: AppTheme.garisHalus),
                     ),
                     clipBehavior: Clip.antiAlias,
+                    child: PangkalanFoto(url: p.fotoUrl, width: 80, height: 80, radius: 0),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -533,6 +553,7 @@ class _PelangganHomeState extends State<PelangganHome> {
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
+                                '${LokasiService.formatJarak(jarak)} dari Anda',
                                 style: theme.textTheme.bodySmall),
                           ),
                         if (_jadwalDari(p.id).isNotEmpty) ...[
@@ -714,6 +735,8 @@ class _PelangganHomeState extends State<PelangganHome> {
                     border: Border.all(color: AppTheme.garisHalus),
                   ),
                   clipBehavior: Clip.antiAlias,
+                  child: PangkalanFoto(
+                      url: p.fotoUrl, width: 80, height: 80, radius: 0),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -741,6 +764,9 @@ class _PelangganHomeState extends State<PelangganHome> {
                                 color: AppTheme.hijauTabung,
                                 icon: Icons.campaign_rounded),
                           if (jarak != null)
+                            Text(LokasiService.formatJarak(jarak),
+                                style: theme.textTheme.bodySmall
+                                    ?.copyWith(fontWeight: FontWeight.w700)),
                         ],
                       ),
                     ],

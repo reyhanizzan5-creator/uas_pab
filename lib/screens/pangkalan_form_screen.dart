@@ -5,6 +5,7 @@ import '../config/app_theme.dart';
 import '../models/pangkalan.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
+import '../widgets/peta_widgets.dart';
 
 class PangkalanFormScreen extends StatefulWidget {
   final Pangkalan? pangkalan;
@@ -43,6 +44,7 @@ class _PangkalanFormScreenState extends State<PangkalanFormScreen> {
 
   Future<void> _aturLokasi() async {
     final hasil = await Navigator.of(context).push<LatLng>(
+      MaterialPageRoute(builder: (_) => PilihLokasiScreen(awal: _titik)),
     );
     if (hasil != null && mounted) setState(() => _titik = hasil);
   }
@@ -106,6 +108,12 @@ class _PangkalanFormScreenState extends State<PangkalanFormScreen> {
             width: double.infinity,
             fit: BoxFit.cover,
           )
+        : PangkalanFoto(
+            url: _hapusFoto ? null : widget.pangkalan?.fotoUrl,
+            height: 185,
+            width: double.infinity,
+            radius: 0,
+          );
 
     return Container(
       decoration: BoxDecoration(
@@ -255,6 +263,7 @@ class _PangkalanFormScreenState extends State<PangkalanFormScreen> {
                           border: Border.all(color: AppTheme.garisHalus),
                         ),
                         clipBehavior: Clip.antiAlias,
+                        child: MiniPeta(titik: _titik!, height: 155),
                       ),
                       const SizedBox(height: 8),
                       Text(

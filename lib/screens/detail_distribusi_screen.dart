@@ -11,6 +11,7 @@ import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/jadwal_widgets.dart';
+import '../widgets/peta_widgets.dart';
 import '../widgets/v4_widgets.dart';
 import 'lapor_penyimpangan_screen.dart';
 import 'profil_verifikasi_dialog.dart';
@@ -150,6 +151,12 @@ class _DetailDistribusiScreenState extends State<DetailDistribusiScreen> {
         if (widget.pangkalan.fotoUrl != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
+            child: PangkalanFoto(
+              url: widget.pangkalan.fotoUrl,
+              width: double.infinity,
+              height: 185,
+              radius: 18,
+            ),
           ),
         Card(
           child: ListTile(
@@ -163,6 +170,7 @@ class _DetailDistribusiScreenState extends State<DetailDistribusiScreen> {
         if (widget.pangkalan.titik != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
+            child: MiniPeta(titik: widget.pangkalan.titik!, height: 150),
           ),
         Card(
           margin: const EdgeInsets.only(top: 10),
