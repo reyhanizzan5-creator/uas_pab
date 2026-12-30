@@ -29,11 +29,13 @@ class _AdminHomeState extends State<AdminHome> {
   final _svc = SupabaseService.instance;
 
   int _tab = 0;
-  bool _petaDibuka = false;
+  bool _petaDibuka = false; // peta dibuat saat tab dibuka pertama kali (izin lokasi)
   bool _loading = true;
   String? _error;
   Timer? _timer;
   String _cari = '';
+  String _cariUser = '';
+  bool _urutUserAZ = true;
 
   List<Pangkalan> _pangkalan = [];
   List<AppUser> _users = [];
@@ -44,7 +46,7 @@ class _AdminHomeState extends State<AdminHome> {
   void initState() {
     super.initState();
     _load();
-
+    // Segarkan dashboard otomatis tiap 30 detik (tanpa memunculkan loading).
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => _load(senyap: true));
   }
 
@@ -87,6 +89,7 @@ class _AdminHomeState extends State<AdminHome> {
     }
   }
 
+  // --- helper -------------------------------------------------------------
   AppUser? _userById(String? id) {
     if (id == null) return null;
     for (final u in _users) {
@@ -105,6 +108,7 @@ class _AdminHomeState extends State<AdminHome> {
   Map<String, Distribusi> get _sesiPerPangkalan =>
       {for (final d in _sesi) d.agenId: d};
 
+  // --- aksi ---------------------------------------------------------------
   Future<void> _tambahAtauUbah([Pangkalan? p]) async {
     final berubah = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => PangkalanFormScreen(pangkalan: p)),
@@ -189,6 +193,7 @@ class _AdminHomeState extends State<AdminHome> {
     }
   }
 
+  // --- kerangka -----------------------------------------------------------
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -269,6 +274,9 @@ class _AdminHomeState extends State<AdminHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 1: DASHBOARD
+  // =======================================================================
   Widget _tabDashboard() {
     final s = _stats;
     if (s == null) return const SizedBox.shrink();
@@ -496,6 +504,9 @@ class _AdminHomeState extends State<AdminHome> {
     return Column(children: item);
   }
 
+  // =======================================================================
+  // TAB 2: PANGKALAN
+  // =======================================================================
   Widget _tabPangkalan() {
     final kata = _cari.trim().toLowerCase();
     final daftar = _pangkalan
@@ -636,52 +647,166 @@ class _AdminHomeState extends State<AdminHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 4: PENGGUNA
+  // =======================================================================
+  List<AppUser> _filterDanUrutUser(List<AppUser> sumber) {
+    final kata = _cariUser.trim().toLowerCase();
+    final hasil = sumber.where((u) {
+      if (kata.isEmpty) return true;
+      return u.nama.toLowerCase().contains(kata) ||
+          u.email.toLowerCase().contains(kata);
+    }).toList();
+    hasil.sort((a, b) {
+      final cmp = a.nama.toLowerCase().compareTo(b.nama.toLowerCase());
+      return _urutUserAZ ? cmp : -cmp;
+    });
+    return hasil;
+  }
+
   Widget _tabPengguna() {
     final admin = _users.where((u) => u.isAdmin).toList();
     final agen = _users.where((u) => u.isAgen).toList();
     final pelanggan = _users.where((u) => u.isPelanggan).toList();
 
-    Widget daftar(List<AppUser> isi, String kosong) => RefreshIndicator(
-          onRefresh: () => _load(senyap: true),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              if (isi.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 48),
-                  child: EmptyState(
-                    icon: Icons.people_outline,
-                    title: kosong,
-                    message: 'Tarik ke bawah untuk memuat ulang.',
+    Widget daftar(List<AppUser> semuaRole, String labelRole, String kosong) {
+      final isi = _filterDanUrutUser(semuaRole);
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    onChanged: (v) => setState(() => _cariUser = v),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama $labelRole...',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      isDense: true,
+                      suffixIcon: _cariUser.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => setState(() => _cariUser = ''),
+                            ),
+                    ),
                   ),
                 ),
-              for (final u in isi) _barisPengguna(u),
-            ],
+                const SizedBox(width: 8),
+                Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() => _urutUserAZ = !_urutUserAZ),
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.garisHalus),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _urutUserAZ
+                                ? Icons.sort_by_alpha_rounded
+                                : Icons.sort_by_alpha_rounded,
+                            size: 18,
+                            color: AppTheme.hijauTabung,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _urutUserAZ ? 'A–Z' : 'Z–A',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: AppTheme.teksUtama,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Row(
+              children: [
+                StatusChip(
+                  label: 'Total $labelRole: ${semuaRole.length}',
+                  color: switch (labelRole) {
+                    'Admin' => AppTheme.merahBatal,
+                    'Agen' => AppTheme.jinggaApi,
+                    _ => AppTheme.hijauTabung,
+                  },
+                ),
+                if (_cariUser.trim().isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    'Ditemukan: ${isi.length}',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppTheme.teksSekunder),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _load(senyap: true),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                children: [
+                  if (isi.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 40),
+                      child: EmptyState(
+                        icon: Icons.people_outline,
+                        title: _cariUser.trim().isEmpty
+                            ? kosong
+                            : 'Pengguna tidak ditemukan',
+                        message: _cariUser.trim().isEmpty
+                            ? 'Tarik ke bawah untuk memuat ulang.'
+                            : 'Coba kata kunci nama yang lain.',
+                      ),
+                    ),
+                  for (final u in isi) _barisPengguna(u),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     return DefaultTabController(
       length: 3,
       child: Column(
         children: [
-          Material(
+          const Material(
             color: Colors.white,
             child: TabBar(
-              labelStyle: const TextStyle(fontWeight: FontWeight.w800),
+              labelStyle: TextStyle(fontWeight: FontWeight.w800),
               tabs: [
-                Tab(text: 'Admin (${admin.length})'),
-                Tab(text: 'Agen (${agen.length})'),
-                Tab(text: 'Pelanggan (${pelanggan.length})'),
+                Tab(text: 'Admin'),
+                Tab(text: 'Agen'),
+                Tab(text: 'Pelanggan'),
               ],
             ),
           ),
           Expanded(
             child: TabBarView(
               children: [
-                daftar(admin, 'Belum ada admin'),
-                daftar(agen, 'Belum ada agen'),
-                daftar(pelanggan, 'Belum ada pelanggan'),
+                daftar(admin, 'Admin', 'Belum ada admin'),
+                daftar(agen, 'Agen', 'Belum ada agen'),
+                daftar(pelanggan, 'Pelanggan', 'Belum ada pelanggan'),
               ],
             ),
           ),

@@ -1,4 +1,3 @@
-// widget peta pangkalan
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -10,16 +9,12 @@ import '../models/pangkalan.dart';
 import '../services/lokasi_service.dart';
 import '../utils/ui_helpers.dart';
 import 'common_widgets.dart';
+import 'jalan_layer.dart';
 
+/// Tile peta OpenStreetMap asli (tanpa API key) khusus wilayah Sungailiat, Kab. Bangka.
 enum GayaPeta {
-  carto(
-      'Bersih',
-      'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-      'OpenStreetMap & CARTO'),
-  satelit(
-      'Satelit',
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      'Esri, Maxar, Earthstar Geographics');
+  osm('Detail Jalan', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'OpenStreetMap contributors');
 
   final String label;
   final String url;
@@ -29,9 +24,11 @@ enum GayaPeta {
 
 const String kUserAgentPackage = 'io.sigas.app';
 
+/// Pusat & batas wilayah Kecamatan Sungailiat, Kab. Bangka, Kep. Bangka Belitung.
 final LatLng kPusatDefault = AppConfig.pusatSungailiat;
 final LatLngBounds kBatasWilayah = AppConfig.batasSungailiat;
 
+/// Peta hanya bisa digeser dan di-zoom; rotasi dimatikan.
 final InteractionOptions _tanpaRotasi = InteractionOptions(
   flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
   cursorKeyboardRotationOptions: CursorKeyboardRotationOptions.disabled(),
@@ -40,10 +37,11 @@ final InteractionOptions _tanpaRotasi = InteractionOptions(
 Widget _tileLayer(GayaPeta gaya) => TileLayer(
       urlTemplate: gaya.url,
       userAgentPackageName: kUserAgentPackage,
-      maxNativeZoom: gaya == GayaPeta.satelit ? 17 : 19,
+      maxNativeZoom: 19,
       maxZoom: 20,
     );
 
+/// Kredit sumber peta (diwajibkan OpenStreetMap), tanpa logo.
 Widget _atribusi(GayaPeta gaya) => Align(
       alignment: Alignment.bottomRight,
       child: Container(
@@ -54,6 +52,9 @@ Widget _atribusi(GayaPeta gaya) => Align(
       ),
     );
 
+// ---------------------------------------------------------------------------
+// Foto pangkalan dengan placeholder
+// ---------------------------------------------------------------------------
 class PangkalanFoto extends StatelessWidget {
   final String? url;
   final double? width;
@@ -105,6 +106,9 @@ class PangkalanFoto extends StatelessWidget {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Peta kecil, hanya baca (satu pin) — boleh dipakai Agen untuk info pangkalannya
+// ---------------------------------------------------------------------------
 class MiniPeta extends StatelessWidget {
   final LatLng titik;
   final double height;
@@ -143,6 +147,9 @@ class MiniPeta extends StatelessWidget {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Peta KHUSUS wilayah Sungailiat (HANYA Admin & Pelanggan)
+// ---------------------------------------------------------------------------
 class PetaPangkalanView extends StatefulWidget {
   final List<Pangkalan> pangkalan;
   final Map<String, Distribusi> distribusiTerbaru;
@@ -170,13 +177,15 @@ class _PetaPangkalanViewState extends State<PetaPangkalanView> {
   Pangkalan? _dipilih;
   LatLng? _posisi;
   bool _mencari = false;
-  GayaPeta _gaya = GayaPeta.osm;
+  final GayaPeta _gaya = GayaPeta.osm;
+  List<Jalan> _jalan = const [];
   String? _sorot;
   bool _muatJalan = false;
 
   Future<void> _cariJalan() async {
     setState(() => _muatJalan = true);
     try {
+      final data = await JalanService.ambil();
       if (!mounted) return;
       setState(() => _jalan = data);
       final nama = await cariNamaJalan(context, data);
@@ -274,7 +283,7 @@ class _PetaPangkalanViewState extends State<PetaPangkalanView> {
       initialZoom: 13.6,
       minZoom: 12.2,
       maxZoom: 20,
-
+      // Kunci peta agar hanya menampilkan area Sungailiat, Kab. Bangka secara detail.
       cameraConstraint: CameraConstraint.contain(bounds: kBatasWilayah),
       interactionOptions: _tanpaRotasi,
       onTap: (_, __) => setState(() => _dipilih = null),
@@ -335,6 +344,7 @@ class _PetaPangkalanViewState extends State<PetaPangkalanView> {
           ],
         ),
 
+        // Lencana wilayah & legenda ringkas
         Positioned(
           top: 12,
           left: 12,
@@ -380,6 +390,7 @@ class _PetaPangkalanViewState extends State<PetaPangkalanView> {
           ),
         ),
 
+        // Tombol kontrol peta (cari jalan, posisi saya, reset Sungailiat)
         Positioned(
           top: 12,
           right: 12,
@@ -398,17 +409,7 @@ class _PetaPangkalanViewState extends State<PetaPangkalanView> {
                         child: CircularProgressIndicator(strokeWidth: 2.5))
                     : const Icon(Icons.search_rounded),
               ),
-              const SizedBox(height: 8),
-              FloatingActionButton.small(
-                heroTag: null,
-                tooltip: 'Ganti jenis peta',
-                backgroundColor: Colors.white,
-                foregroundColor: AppTheme.teksUtama,
-                onPressed: () => setState(() {
-                  _gaya = GayaPeta.values[(_gaya.index + 1) % GayaPeta.values.length];
-                }),
-                child: const Icon(Icons.layers_rounded),
-              ),
+
               const SizedBox(height: 8),
               FloatingActionButton.small(
                 heroTag: null,
@@ -562,6 +563,7 @@ class _PetaPangkalanViewState extends State<PetaPangkalanView> {
   }
 }
 
+/// Semua pin berwarna hijau; status pangkalan ditunjukkan lencana kecil.
 class _PinPangkalan extends StatelessWidget {
   final _LencanaStatus lencana;
   final bool dipilih;
@@ -577,12 +579,12 @@ class _PinPangkalan extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = dipilih ? 54.0 : 44.0;
+    final s = dipilih ? 54.0 : 44.0; // tinggi ikon di kotak marker 60x60
     final halo = s * 0.92;
     return GestureDetector(
       onTap: onTap,
       child: Stack(
-
+        // Ujung pin menempel di titik lokasi (bawah kotak marker).
         alignment: Alignment.bottomCenter,
         children: [
           if (buka)
@@ -642,6 +644,9 @@ class _LencanaStatus extends StatelessWidget {
       );
 }
 
+// ---------------------------------------------------------------------------
+// Admin memilih titik lokasi pangkalan (dikunci di area Sungailiat)
+// ---------------------------------------------------------------------------
 class PilihLokasiScreen extends StatefulWidget {
   final LatLng? awal;
   const PilihLokasiScreen({super.key, this.awal});
