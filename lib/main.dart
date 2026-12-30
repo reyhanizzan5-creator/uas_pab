@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/app_config.dart';
 import 'config/app_theme.dart';
 import 'screens/auth_gate.dart';
+import 'services/local_notification_service.dart';
 
 Future<void> main() async {
   await runZonedGuarded<Future<void>>(() async {
@@ -22,6 +23,7 @@ Future<void> main() async {
       url: AppConfig.supabaseUrl,
       anonKey: AppConfig.supabaseAnonKey,
     );
+    await LocalNotificationService.instance.init();
 
     runApp(const SiGasApp());
   }, (error, stack) {

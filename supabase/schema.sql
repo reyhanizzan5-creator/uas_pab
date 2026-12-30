@@ -1222,3 +1222,20 @@ create policy foto_profil_delete on storage.objects for delete to authenticated
   using (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
 
 notify pgrst, 'reload schema';
+
+-- realtime
+
+alter table public.distribusi_gas replica identity full;
+alter table public.pesanan_otw    replica identity full;
+
+do $$
+begin
+  begin
+    alter publication supabase_realtime add table public.distribusi_gas;
+  exception when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.pesanan_otw;
+  exception when duplicate_object then null;
+  end;
+end $$;

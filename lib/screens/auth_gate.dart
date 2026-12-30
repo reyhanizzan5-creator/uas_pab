@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../services/realtime_notification_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
@@ -109,6 +110,7 @@ class _RoleRouterState extends State<RoleRouter> {
       } catch (_) {}
     }
 
+    await RealtimeNotificationService.instance.start(user);
   }
 
   Future<AppUser> _load() async {
@@ -135,6 +137,7 @@ class _RoleRouterState extends State<RoleRouter> {
 
   @override
   void dispose() {
+    unawaited(RealtimeNotificationService.instance.stop());
     super.dispose();
   }
 

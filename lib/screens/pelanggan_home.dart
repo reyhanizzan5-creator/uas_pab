@@ -10,6 +10,7 @@ import '../models/jadwal.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
 import '../services/lokasi_service.dart';
+import '../services/realtime_notification_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/common_widgets.dart';
@@ -57,10 +58,48 @@ class _PelangganHomeState extends State<PelangganHome> {
     super.initState();
     _load();
     _subscribe();
+    RealtimeNotificationService.instance.setInAppListener((title, body) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppTheme.hijauTua,
+            duration: const Duration(seconds: 6),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                const Icon(Icons.campaign_rounded, color: Colors.white),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),
+                      Text(body,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12.5, color: Colors.white70)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    });
   }
 
   @override
   void dispose() {
+    RealtimeNotificationService.instance.setInAppListener(null);
     _subDistribusi?.cancel();
     _subPesanan?.cancel();
     super.dispose();
