@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../services/onesignal_service.dart';
 import '../services/realtime_notification_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
@@ -104,9 +105,11 @@ class _RoleRouterState extends State<RoleRouter> {
 
   Future<void> _initNotifications(AppUser user, String? pangkalanId) async {
 
+    await OneSignalService.instance.login(user, pangkalanId: pangkalanId);
     if (user.isPelanggan) {
       try {
         final follows = await SupabaseService.instance.getFollows(user.id);
+        await OneSignalService.instance.syncFollowedTags(follows);
       } catch (_) {}
     }
 

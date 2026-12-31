@@ -10,6 +10,7 @@ import '../models/jadwal.dart';
 import '../models/pangkalan.dart';
 import '../models/pesanan.dart';
 import '../services/lokasi_service.dart';
+import '../services/onesignal_service.dart';
 import '../services/realtime_notification_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/ui_helpers.dart';
@@ -216,8 +217,10 @@ class _PelangganHomeState extends State<PelangganHome> {
     try {
       if (mengikuti) {
         await _svc.unfollow(widget.user.id, p.id);
+        await OneSignalService.instance.setFollowTag(p.id, false);
       } else {
         await _svc.follow(widget.user.id, p.id);
+        await OneSignalService.instance.setFollowTag(p.id, true);
       }
       if (!mounted) return;
       setState(() {
@@ -256,6 +259,7 @@ class _PelangganHomeState extends State<PelangganHome> {
     });
     try {
       await _svc.setNotifPangkalan(widget.user.id, p.id, aktif);
+      await OneSignalService.instance.setFollowTag(p.id, aktif);
       if (!mounted) return;
       showSnack(
           context,

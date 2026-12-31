@@ -8,6 +8,7 @@ import 'config/app_config.dart';
 import 'config/app_theme.dart';
 import 'screens/auth_gate.dart';
 import 'services/local_notification_service.dart';
+import 'services/onesignal_service.dart';
 
 Future<void> main() async {
   await runZonedGuarded<Future<void>>(() async {
@@ -24,6 +25,7 @@ Future<void> main() async {
       anonKey: AppConfig.supabaseAnonKey,
     );
     await LocalNotificationService.instance.init();
+    await OneSignalService.instance.init();
 
     runApp(const SiGasApp());
   }, (error, stack) {

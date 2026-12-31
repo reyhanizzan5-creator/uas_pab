@@ -1239,3 +1239,20 @@ begin
   exception when duplicate_object then null;
   end;
 end $$;
+
+-- notifikasi per pangkalan
+
+alter table public.follow_agen
+  add column if not exists notif_aktif boolean not null default true;
+
+drop policy if exists follow_update on public.follow_agen;
+create policy follow_update on public.follow_agen for update to authenticated
+  using (pelanggan_id = auth.uid())
+  with check (pelanggan_id = auth.uid());
+
+revoke update on public.follow_agen from anon, authenticated;
+grant update (notif_aktif) on public.follow_agen to authenticated;
+
+grant select on public.follow_agen, public.agen_pangkalan to service_role;
+
+notify pgrst, 'reload schema';
