@@ -1256,3 +1256,40 @@ grant update (notif_aktif) on public.follow_agen to authenticated;
 grant select on public.follow_agen, public.agen_pangkalan to service_role;
 
 notify pgrst, 'reload schema';
+
+-- webhook onesignal pg_net
+
+create or replace function public.notify_onesignal_webhook()
+returns trigger
+language plpgsql security definer
+set search_path = public, net
+as $$
+begin
+  perform net.http_post(
+    url := 'https://hvqhkspvabugbupqtaqv.supabase.co/functions/v1/send-push-onesignal',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'apikey', 'sb_publishable__rxzvFF6aYOdMSeFmREuJw_OkE9554-',
+      'Authorization', 'Bearer sb_publishable__rxzvFF6aYOdMSeFmREuJw_OkE9554-'
+    ),
+    body := jsonb_build_object(
+      'type', tg_op,
+      'table', tg_table_name,
+      'schema', tg_table_schema,
+      'record', to_jsonb(new),
+      'old_record', case when tg_op = 'UPDATE' then to_jsonb(old) else null end
+    )
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists "push-distribusi-gas" on public.distribusi_gas;
+create trigger "push-distribusi-gas"
+  after insert or update on public.distribusi_gas
+  for each row execute function public.notify_onesignal_webhook();
+
+drop trigger if exists "push-pesanan-otw" on public.pesanan_otw;
+create trigger "push-pesanan-otw"
+  after update on public.pesanan_otw
+  for each row execute function public.notify_onesignal_webhook();
