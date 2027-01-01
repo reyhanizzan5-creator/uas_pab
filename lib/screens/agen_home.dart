@@ -79,7 +79,7 @@ class _AgenHomeState extends State<AgenHome> {
         try {
           follower = await _svc.jumlahFollower();
         } catch (_) {
-          follower = null;
+          follower = null; // tidak kritis
         }
       }
       if (!mounted) return;
@@ -120,6 +120,7 @@ class _AgenHomeState extends State<AgenHome> {
     );
   }
 
+  /// Berlangganan pesanan hanya untuk sesi yang sudah disiarkan.
   void _sinkronPesanan() {
     final a = _aktif;
     final id = (a != null && !a.dijadwalkan) ? a.id : null;
@@ -140,6 +141,7 @@ class _AgenHomeState extends State<AgenHome> {
     );
   }
 
+  // --- aksi sesi ----------------------------------------------------------
   Future<void> _bukaSesi() async {
     final input = await showDialog<_SesiInput>(
       context: context,
@@ -177,7 +179,7 @@ class _AgenHomeState extends State<AgenHome> {
       if (mounted) {
         showSnack(context,
             'Gas dibuka! Notifikasi dikirim ke pengikut ${p.namaPangkalan} yang mengaktifkannya.');
-        setState(() => _tab = 1);
+        setState(() => _tab = 1); // lanjut memantau pesanan
       }
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e), isError: true);
@@ -208,6 +210,7 @@ class _AgenHomeState extends State<AgenHome> {
     }
   }
 
+  // --- aksi foto ----------------------------------------------------------
   Future<void> _gantiFoto() async {
     final p = _pangkalan;
     if (p == null) return;
@@ -249,6 +252,7 @@ class _AgenHomeState extends State<AgenHome> {
     }
   }
 
+  // --- kerangka -----------------------------------------------------------
   @override
   Widget build(BuildContext context) {
     final p = _pangkalan;
@@ -281,7 +285,6 @@ class _AgenHomeState extends State<AgenHome> {
                       children: [
                         _tabSesi(p),
                         _tabPesanan(),
-                        JadwalAgenScreen(pangkalan: p, tampilAppBar: false),
                         BatchAgenTab(pangkalan: p),
                         _tabPangkalan(p),
                       ],
@@ -303,10 +306,6 @@ class _AgenHomeState extends State<AgenHome> {
                     ),
                     selectedIcon: const Icon(Icons.receipt_long_rounded),
                     label: 'Pesanan'),
-                const NavigationDestination(
-                    icon: Icon(Icons.event_repeat_outlined),
-                    selectedIcon: Icon(Icons.event_repeat_rounded),
-                    label: 'Jadwal'),
                 const NavigationDestination(
                     icon: Icon(Icons.local_shipping_outlined),
                     selectedIcon: Icon(Icons.local_shipping_rounded),
@@ -334,6 +333,9 @@ class _AgenHomeState extends State<AgenHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 1: SESI
+  // =======================================================================
   Widget _tabSesi(Pangkalan p) {
     final aktif = _aktif;
     final riwayat = _distribusi.where((d) => !d.aktif).take(8).toList();
@@ -362,6 +364,7 @@ class _AgenHomeState extends State<AgenHome> {
         _bannerGalat(),
         const SizedBox(height: 8),
         if (aktif == null) _kartuKosong(p) else _kartuSesi(aktif),
+        JadwalRingkasSection(pangkalan: p),
         if (riwayat.isNotEmpty) ...[
           const SectionTitle('Riwayat sesi'),
           for (final d in riwayat)
@@ -490,6 +493,9 @@ class _AgenHomeState extends State<AgenHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 2: PESANAN
+  // =======================================================================
   Widget _tabPesanan() {
     final a = _aktif;
     if (a == null) {
@@ -526,6 +532,9 @@ class _AgenHomeState extends State<AgenHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 4: PANGKALAN (foto, lokasi, info)
+  // =======================================================================
   Widget _tabPangkalan(Pangkalan p) {
     final theme = Theme.of(context);
     return ListView(
@@ -608,59 +617,105 @@ class _AgenHomeState extends State<AgenHome> {
           ),
         const SectionTitle('Informasi pangkalan'),
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(p.namaPangkalan,
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800)),
-                const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.place_outlined, size: 18),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text(p.alamat)),
-                  ],
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppTheme.garisHalus),
+          ),
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.storefront_rounded,
+                    color: AppTheme.hijauTabung),
+                title: const Text('Nama pangkalan',
+                    style:
+                        TextStyle(fontSize: 12, color: AppTheme.teksSekunder)),
+                subtitle: Text(p.namaPangkalan,
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.teksUtama)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              ListTile(
+                leading: const Icon(Icons.place_outlined,
+                    color: AppTheme.hijauTabung),
+                title: const Text('Alamat lengkap',
+                    style:
+                        TextStyle(fontSize: 12, color: AppTheme.teksSekunder)),
+                subtitle: Text(p.alamat,
+                    style: const TextStyle(
+                        fontSize: 14, color: AppTheme.teksUtama)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              ListTile(
+                leading: const Icon(Icons.verified_outlined,
+                    color: AppTheme.hijauTabung),
+                title: const Text('Status operasional',
+                    style:
+                        TextStyle(fontSize: 12, color: AppTheme.teksSekunder)),
+                trailing: StatusChip(
+                  label: p.statusAktif ? 'Aktif' : 'Nonaktif',
+                  color: p.statusAktif
+                      ? AppTheme.hijauTabung
+                      : AppTheme.merahBatal,
                 ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    StatusChip(
-                      label: p.statusAktif ? 'Aktif' : 'Nonaktif',
-                      color: p.statusAktif
-                          ? AppTheme.hijauTabung
-                          : AppTheme.merahBatal,
-                    ),
-                    if (_jumlahFollower != null)
-                      StatusChip(
-                          label: '$_jumlahFollower pengikut',
-                          color: AppTheme.biruPosisi,
-                          icon: Icons.groups_rounded),
-                  ],
+              ),
+              if (_jumlahFollower != null) ...[
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: const Icon(Icons.groups_rounded,
+                      color: AppTheme.biruPosisi),
+                  title: const Text('Pengikut aktif',
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.teksSekunder)),
+                  trailing: Text(
+                    '$_jumlahFollower warga',
+                    style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.biruPosisi),
+                  ),
                 ),
               ],
-            ),
+            ],
           ),
         ),
         const SectionTitle('Lokasi di peta'),
-        if (p.titik != null)
-          MiniPeta(titik: p.titik!, height: 190)
-        else
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                  'Lokasi pangkalan belum diatur. Minta Admin mengatur lokasi agar pangkalan tampil di peta pelanggan.'),
-            ),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppTheme.garisHalus),
           ),
-        const SizedBox(height: 6),
-        Text('Lokasi hanya dapat diubah oleh Admin.',
-            style: theme.textTheme.bodySmall),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (p.titik != null)
+                MiniPeta(titik: p.titik!, height: 200)
+              else
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                      'Lokasi pangkalan belum diatur. Minta Admin mengatur lokasi agar pangkalan tampil di peta pelanggan.'),
+                ),
+              Container(
+                color: AppTheme.latar,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lock_outline_rounded,
+                        size: 16, color: AppTheme.teksSekunder),
+                    const SizedBox(width: 6),
+                    Text('Titik lokasi hanya dapat diubah oleh Admin.',
+                        style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
