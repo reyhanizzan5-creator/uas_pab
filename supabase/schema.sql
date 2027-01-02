@@ -1,8 +1,7 @@
--- tabel utama dan trigger user
-
 create extension if not exists pgcrypto;
 create extension if not exists pg_net;
 
+-- tabel utama
 create table if not exists public.users (
   id         uuid primary key references auth.users(id) on delete cascade,
   nama       text        not null,
@@ -221,6 +220,7 @@ as $$
   );
 $$;
 
+-- trigger user baru
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql security definer
@@ -267,8 +267,6 @@ drop trigger if exists trg_guard_user_update on public.users;
 create trigger trg_guard_user_update
   before update on public.users
   for each row execute function public.guard_user_update();
-
--- rls
 
 alter table public.users                enable row level security;
 alter table public.agen_pangkalan       enable row level security;
@@ -354,43 +352,190 @@ drop policy if exists audit_select on public.log_audit;
 create policy audit_select on public.log_audit for select to authenticated
   using (public.get_my_role() = 'admin');
 
--- hak akses grant dan revoke
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('foto-pangkalan', 'foto-pangkalan', true, 5242880, array['image/jpeg','image/png','image/webp']),
+  ('bukti-retur',    'bukti-retur',    true, 5242880, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
 
-grant usage on schema public to anon, authenticated;
+drop policy if exists foto_pangkalan_select on storage.objects;
+drop policy if exists foto_pangkalan_insert on storage.objects;
+drop policy if exists foto_pangkalan_update on storage.objects;
+drop policy if exists foto_pangkalan_delete on storage.objects;
+create policy foto_pangkalan_select on storage.objects for select to authenticated
+  using (bucket_id = 'foto-pangkalan');
+create policy foto_pangkalan_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'foto-pangkalan'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+create policy foto_pangkalan_update on storage.objects for update to authenticated
+  using (
+    bucket_id = 'foto-pangkalan'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+create policy foto_pangkalan_delete on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'foto-pangkalan'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
 
-grant select, update                 on public.users                to authenticated;
-grant select, insert, update, delete on public.agen_pangkalan       to authenticated;
-grant select, insert, delete         on public.follow_agen          to authenticated;
-grant select                         on public.batch_pengiriman     to authenticated;
-grant select                         on public.distribusi_gas       to authenticated;
-grant select                         on public.pesanan_otw          to authenticated;
-grant select, insert, update, delete on public.jadwal_pangkalan     to authenticated;
-grant select                         on public.laporan_penyimpangan to authenticated;
-grant select                         on public.log_audit            to authenticated;
+drop policy if exists bukti_retur_select on storage.objects;
+drop policy if exists bukti_retur_insert on storage.objects;
+create policy bukti_retur_select on storage.objects for select to authenticated
+  using (
+    bucket_id = 'bukti-retur'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
+create policy bukti_retur_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'bukti-retur'
+    and (public.get_my_role() = 'admin'
+         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
+  );
 
-grant execute on function public.get_my_role()                                              to authenticated;
-grant execute on function public.get_my_pangkalan_id()                                      to authenticated;
-grant execute on function public.is_my_distribusi(uuid)                                     to authenticated;
-grant execute on function public.assign_agen(uuid, uuid)                                    to authenticated;
-grant execute on function public.set_foto_pangkalan(uuid, text)                             to authenticated;
-grant execute on function public.set_identitas_warga(text, text, text)                      to authenticated;
-grant execute on function public.kadaluarsakan_pesanan_otw()                                to authenticated;
-grant execute on function public.buat_distribusi(integer, timestamptz, integer, uuid)       to authenticated;
-grant execute on function public.bagikan_gas(uuid)                                          to authenticated;
-grant execute on function public.tutup_distribusi(uuid)                                     to authenticated;
-grant execute on function public.klaim_gas(uuid, text)                                      to authenticated;
-grant execute on function public.batalkan_pesanan_otw(uuid)                                 to authenticated;
-grant execute on function public.tandai_sudah_ambil(uuid)                                   to authenticated;
-grant execute on function public.jual_offline_warga(uuid, text, text, text, text)           to authenticated;
-grant execute on function public.buat_batch_pengiriman(integer, integer, text)              to authenticated;
-grant execute on function public.tutup_batch_rekonsiliasi(uuid, integer, integer, integer, text, text) to authenticated;
-grant execute on function public.verifikasi_batch_admin(uuid, text, text)                   to authenticated;
-grant execute on function public.kirim_laporan_penyimpangan(uuid, text, text)               to authenticated;
-grant execute on function public.proses_laporan_admin(uuid, text, text)                     to authenticated;
-grant execute on function public.jumlah_follower()                                          to authenticated;
-grant execute on function public.dashboard_admin()                                          to authenticated;
+create or replace function public.assign_agen(p_pangkalan_id uuid, p_user_id uuid default null)
+returns public.agen_pangkalan
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_p    public.agen_pangkalan;
+  v_role text;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if public.get_my_role() is distinct from 'admin' then
+    raise exception 'Hanya Admin yang dapat menghubungkan agen';
+  end if;
 
--- rpc buat, bagikan, dan tutup distribusi
+  select * into v_p from public.agen_pangkalan where id = p_pangkalan_id for update;
+  if not found then raise exception 'Pangkalan tidak ditemukan'; end if;
+
+  if v_p.agen_user_id is not null and v_p.agen_user_id is distinct from p_user_id then
+    update public.users set role = 'pelanggan'
+      where id = v_p.agen_user_id and role = 'agen';
+    update public.agen_pangkalan set agen_user_id = null where id = p_pangkalan_id;
+  end if;
+
+  if p_user_id is not null then
+    select role into v_role from public.users where id = p_user_id;
+    if not found then raise exception 'Pengguna tidak ditemukan'; end if;
+    if v_role = 'admin' then raise exception 'Akun Admin tidak dapat dijadikan Agen'; end if;
+
+    update public.agen_pangkalan set agen_user_id = null
+      where agen_user_id = p_user_id and id <> p_pangkalan_id;
+
+    update public.users set role = 'agen' where id = p_user_id;
+    update public.agen_pangkalan set agen_user_id = p_user_id where id = p_pangkalan_id;
+  end if;
+
+  select * into v_p from public.agen_pangkalan where id = p_pangkalan_id;
+  return v_p;
+end;
+$$;
+
+create or replace function public.set_foto_pangkalan(p_pangkalan_id uuid, p_path text)
+returns public.agen_pangkalan
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_role text := public.get_my_role();
+  v_p    public.agen_pangkalan;
+begin
+  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
+
+  if v_role = 'agen' then
+    if p_pangkalan_id is distinct from public.get_my_pangkalan_id() then
+      raise exception 'Anda hanya dapat mengubah foto pangkalan Anda sendiri';
+    end if;
+  elsif v_role is distinct from 'admin' then
+    raise exception 'Anda tidak berhak mengubah foto pangkalan';
+  end if;
+
+  if p_path is not null and p_path not like (p_pangkalan_id::text || '/%') then
+    raise exception 'Path foto tidak valid';
+  end if;
+
+  update public.agen_pangkalan set foto_path = p_path
+   where id = p_pangkalan_id
+  returning * into v_p;
+  if not found then raise exception 'Pangkalan tidak ditemukan'; end if;
+  return v_p;
+end;
+$$;
+
+create or replace function public.set_identitas_warga(
+  p_no_hp     text,
+  p_nik_hash  text,
+  p_nik_last4 text
+)
+returns public.users
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.users;
+begin
+  if v_uid is null then raise exception 'Sesi login tidak ditemukan'; end if;
+  if p_no_hp is null or length(trim(p_no_hp)) < 10 then
+    raise exception 'Nomor HP tidak valid';
+  end if;
+  if p_nik_hash is null or length(trim(p_nik_hash)) < 32 then
+    raise exception 'Hash NIK tidak valid';
+  end if;
+
+  update public.users
+     set no_hp     = trim(p_no_hp),
+         nik_hash  = trim(p_nik_hash),
+         nik_last4 = left(regexp_replace(coalesce(p_nik_last4,''), '\D', '', 'g'), 4)
+   where id = v_uid
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.kadaluarsakan_pesanan_otw()
+returns integer
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_rec   record;
+  v_count integer := 0;
+begin
+  for v_rec in
+    select id, distribusi_id, jumlah
+      from public.pesanan_otw
+     where status = 'sedang_otw'
+       and jalur = 'online'
+       and kedaluwarsa_at <= now()
+     for update skip locked
+  loop
+    update public.pesanan_otw
+       set status = 'kedaluwarsa', updated_at = now()
+     where id = v_rec.id;
+
+    update public.distribusi_gas
+       set stok_sisa = least(stok_sisa + v_rec.jumlah, coalesce(kuota_online, stok_awal)),
+           status    = case when status = 'habis' then 'dibuka' else status end
+     where id = v_rec.distribusi_id
+       and status in ('dibuka','habis');
+
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
 
 create or replace function public.buat_distribusi(
   p_stok          integer,
@@ -513,75 +658,6 @@ begin
   return v;
 end;
 $$;
-
--- rpc identitas nik dan kedaluwarsa tiket
-
-create or replace function public.set_identitas_warga(
-  p_no_hp     text,
-  p_nik_hash  text,
-  p_nik_last4 text
-)
-returns public.users
-language plpgsql security definer
-set search_path = public
-as $$
-declare
-  v_uid uuid := auth.uid();
-  v_row public.users;
-begin
-  if v_uid is null then raise exception 'Sesi login tidak ditemukan'; end if;
-  if p_no_hp is null or length(trim(p_no_hp)) < 10 then
-    raise exception 'Nomor HP tidak valid';
-  end if;
-  if p_nik_hash is null or length(trim(p_nik_hash)) < 32 then
-    raise exception 'Hash NIK tidak valid';
-  end if;
-
-  update public.users
-     set no_hp     = trim(p_no_hp),
-         nik_hash  = trim(p_nik_hash),
-         nik_last4 = left(regexp_replace(coalesce(p_nik_last4,''), '\D', '', 'g'), 4)
-   where id = v_uid
-  returning * into v_row;
-
-  return v_row;
-end;
-$$;
-
-create or replace function public.kadaluarsakan_pesanan_otw()
-returns integer
-language plpgsql security definer
-set search_path = public
-as $$
-declare
-  v_rec   record;
-  v_count integer := 0;
-begin
-  for v_rec in
-    select id, distribusi_id, jumlah
-      from public.pesanan_otw
-     where status = 'sedang_otw'
-       and jalur = 'online'
-       and kedaluwarsa_at <= now()
-     for update skip locked
-  loop
-    update public.pesanan_otw
-       set status = 'kedaluwarsa', updated_at = now()
-     where id = v_rec.id;
-
-    update public.distribusi_gas
-       set stok_sisa = least(stok_sisa + v_rec.jumlah, coalesce(kuota_online, stok_awal)),
-           status    = case when status = 'habis' then 'dibuka' else status end
-     where id = v_rec.distribusi_id
-       and status in ('dibuka','habis');
-
-    v_count := v_count + 1;
-  end loop;
-  return v_count;
-end;
-$$;
-
--- rpc klaim gas, batal, dan tandai ambil
 
 create or replace function public.klaim_gas(
   p_distribusi_id uuid,
@@ -752,99 +828,6 @@ begin
   return v_p;
 end;
 $$;
-
--- bucket foto dan assign agen
-
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values
-  ('foto-pangkalan', 'foto-pangkalan', true, 5242880, array['image/jpeg','image/png','image/webp']),
-  ('bukti-retur',    'bukti-retur',    true, 5242880, array['image/jpeg','image/png','image/webp'])
-on conflict (id) do update
-  set public = excluded.public,
-      file_size_limit = excluded.file_size_limit,
-      allowed_mime_types = excluded.allowed_mime_types;
-
-drop policy if exists foto_pangkalan_select on storage.objects;
-drop policy if exists foto_pangkalan_insert on storage.objects;
-drop policy if exists foto_pangkalan_update on storage.objects;
-drop policy if exists foto_pangkalan_delete on storage.objects;
-create policy foto_pangkalan_select on storage.objects for select to authenticated
-  using (bucket_id = 'foto-pangkalan');
-create policy foto_pangkalan_insert on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'foto-pangkalan'
-    and (public.get_my_role() = 'admin'
-         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
-  );
-create policy foto_pangkalan_update on storage.objects for update to authenticated
-  using (
-    bucket_id = 'foto-pangkalan'
-    and (public.get_my_role() = 'admin'
-         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
-  );
-create policy foto_pangkalan_delete on storage.objects for delete to authenticated
-  using (
-    bucket_id = 'foto-pangkalan'
-    and (public.get_my_role() = 'admin'
-         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
-  );
-
-drop policy if exists bukti_retur_select on storage.objects;
-drop policy if exists bukti_retur_insert on storage.objects;
-create policy bukti_retur_select on storage.objects for select to authenticated
-  using (
-    bucket_id = 'bukti-retur'
-    and (public.get_my_role() = 'admin'
-         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
-  );
-create policy bukti_retur_insert on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'bukti-retur'
-    and (public.get_my_role() = 'admin'
-         or (public.get_my_role() = 'agen' and (storage.foldername(name))[1] = public.get_my_pangkalan_id()::text))
-  );
-
-create or replace function public.assign_agen(p_pangkalan_id uuid, p_user_id uuid default null)
-returns public.agen_pangkalan
-language plpgsql security definer
-set search_path = public
-as $$
-declare
-  v_p    public.agen_pangkalan;
-  v_role text;
-begin
-  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
-  if public.get_my_role() is distinct from 'admin' then
-    raise exception 'Hanya Admin yang dapat menghubungkan agen';
-  end if;
-
-  select * into v_p from public.agen_pangkalan where id = p_pangkalan_id for update;
-  if not found then raise exception 'Pangkalan tidak ditemukan'; end if;
-
-  if v_p.agen_user_id is not null and v_p.agen_user_id is distinct from p_user_id then
-    update public.users set role = 'pelanggan'
-      where id = v_p.agen_user_id and role = 'agen';
-    update public.agen_pangkalan set agen_user_id = null where id = p_pangkalan_id;
-  end if;
-
-  if p_user_id is not null then
-    select role into v_role from public.users where id = p_user_id;
-    if not found then raise exception 'Pengguna tidak ditemukan'; end if;
-    if v_role = 'admin' then raise exception 'Akun Admin tidak dapat dijadikan Agen'; end if;
-
-    update public.agen_pangkalan set agen_user_id = null
-      where agen_user_id = p_user_id and id <> p_pangkalan_id;
-
-    update public.users set role = 'agen' where id = p_user_id;
-    update public.agen_pangkalan set agen_user_id = p_user_id where id = p_pangkalan_id;
-  end if;
-
-  select * into v_p from public.agen_pangkalan where id = p_pangkalan_id;
-  return v_p;
-end;
-$$;
-
--- rpc offline, batch, laporan, dashboard admin
 
 create or replace function public.jual_offline_warga(
   p_distribusi_id uuid,
@@ -1160,105 +1143,6 @@ begin
 end;
 $$;
 
--- rpc foto pangkalan
-
-create or replace function public.set_foto_pangkalan(p_pangkalan_id uuid, p_path text)
-returns public.agen_pangkalan
-language plpgsql security definer
-set search_path = public
-as $$
-declare
-  v_role text := public.get_my_role();
-  v_p    public.agen_pangkalan;
-begin
-  if auth.uid() is null then raise exception 'Sesi login tidak ditemukan'; end if;
-
-  if v_role = 'agen' then
-    if p_pangkalan_id is distinct from public.get_my_pangkalan_id() then
-      raise exception 'Anda hanya dapat mengubah foto pangkalan Anda sendiri';
-    end if;
-  elsif v_role is distinct from 'admin' then
-    raise exception 'Anda tidak berhak mengubah foto pangkalan';
-  end if;
-
-  if p_path is not null and p_path not like (p_pangkalan_id::text || '/%') then
-    raise exception 'Path foto tidak valid';
-  end if;
-
-  update public.agen_pangkalan set foto_path = p_path
-   where id = p_pangkalan_id
-  returning * into v_p;
-  if not found then raise exception 'Pangkalan tidak ditemukan'; end if;
-  return v_p;
-end;
-$$;
-
--- foto profil
-
-alter table public.users add column if not exists foto_path text;
-
-alter table public.users drop constraint if exists users_foto_path_milik_sendiri;
-alter table public.users add constraint users_foto_path_milik_sendiri
-  check (foto_path is null or foto_path like id::text || '/%');
-
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('foto-profil', 'foto-profil', true, 5242880,
-        array['image/jpeg','image/png','image/webp'])
-on conflict (id) do update set
-  public = excluded.public,
-  file_size_limit = excluded.file_size_limit,
-  allowed_mime_types = excluded.allowed_mime_types;
-
-drop policy if exists foto_profil_select on storage.objects;
-create policy foto_profil_select on storage.objects for select to authenticated
-  using (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
-
-drop policy if exists foto_profil_insert on storage.objects;
-create policy foto_profil_insert on storage.objects for insert to authenticated
-  with check (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
-
-drop policy if exists foto_profil_delete on storage.objects;
-create policy foto_profil_delete on storage.objects for delete to authenticated
-  using (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
-
-notify pgrst, 'reload schema';
-
--- realtime
-
-alter table public.distribusi_gas replica identity full;
-alter table public.pesanan_otw    replica identity full;
-
-do $$
-begin
-  begin
-    alter publication supabase_realtime add table public.distribusi_gas;
-  exception when duplicate_object then null;
-  end;
-  begin
-    alter publication supabase_realtime add table public.pesanan_otw;
-  exception when duplicate_object then null;
-  end;
-end $$;
-
--- notifikasi per pangkalan
-
-alter table public.follow_agen
-  add column if not exists notif_aktif boolean not null default true;
-
-drop policy if exists follow_update on public.follow_agen;
-create policy follow_update on public.follow_agen for update to authenticated
-  using (pelanggan_id = auth.uid())
-  with check (pelanggan_id = auth.uid());
-
-revoke update on public.follow_agen from anon, authenticated;
-grant update (notif_aktif) on public.follow_agen to authenticated;
-
-grant select on public.follow_agen, public.agen_pangkalan to service_role;
-
-notify pgrst, 'reload schema';
-
--- webhook onesignal pg_net
-
 create or replace function public.notify_onesignal_webhook()
 returns trigger
 language plpgsql security definer
@@ -1293,3 +1177,97 @@ drop trigger if exists "push-pesanan-otw" on public.pesanan_otw;
 create trigger "push-pesanan-otw"
   after update on public.pesanan_otw
   for each row execute function public.notify_onesignal_webhook();
+
+alter table public.distribusi_gas replica identity full;
+alter table public.pesanan_otw    replica identity full;
+
+do $$
+begin
+  begin
+    -- realtime
+alter publication supabase_realtime add table public.distribusi_gas;
+  exception when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.pesanan_otw;
+  exception when duplicate_object then null;
+  end;
+end $$;
+
+-- hak akses
+grant usage on schema public to anon, authenticated;
+
+grant select, update                 on public.users                to authenticated;
+grant select, insert, update, delete on public.agen_pangkalan       to authenticated;
+grant select, insert, delete         on public.follow_agen          to authenticated;
+grant select                         on public.batch_pengiriman     to authenticated;
+grant select                         on public.distribusi_gas       to authenticated;
+grant select                         on public.pesanan_otw          to authenticated;
+grant select, insert, update, delete on public.jadwal_pangkalan     to authenticated;
+grant select                         on public.laporan_penyimpangan to authenticated;
+grant select                         on public.log_audit            to authenticated;
+
+grant execute on function public.get_my_role()                                              to authenticated;
+grant execute on function public.get_my_pangkalan_id()                                      to authenticated;
+grant execute on function public.is_my_distribusi(uuid)                                     to authenticated;
+grant execute on function public.assign_agen(uuid, uuid)                                    to authenticated;
+grant execute on function public.set_foto_pangkalan(uuid, text)                             to authenticated;
+grant execute on function public.set_identitas_warga(text, text, text)                      to authenticated;
+grant execute on function public.kadaluarsakan_pesanan_otw()                                to authenticated;
+grant execute on function public.buat_distribusi(integer, timestamptz, integer, uuid)       to authenticated;
+grant execute on function public.bagikan_gas(uuid)                                          to authenticated;
+grant execute on function public.tutup_distribusi(uuid)                                     to authenticated;
+grant execute on function public.klaim_gas(uuid, text)                                      to authenticated;
+grant execute on function public.batalkan_pesanan_otw(uuid)                                 to authenticated;
+grant execute on function public.tandai_sudah_ambil(uuid)                                   to authenticated;
+grant execute on function public.jual_offline_warga(uuid, text, text, text, text)           to authenticated;
+grant execute on function public.buat_batch_pengiriman(integer, integer, text)              to authenticated;
+grant execute on function public.tutup_batch_rekonsiliasi(uuid, integer, integer, integer, text, text) to authenticated;
+grant execute on function public.verifikasi_batch_admin(uuid, text, text)                   to authenticated;
+grant execute on function public.kirim_laporan_penyimpangan(uuid, text, text)               to authenticated;
+grant execute on function public.proses_laporan_admin(uuid, text, text)                     to authenticated;
+grant execute on function public.jumlah_follower()                                          to authenticated;
+grant execute on function public.dashboard_admin()                                          to authenticated;
+
+alter table public.users add column if not exists foto_path text;
+
+alter table public.users drop constraint if exists users_foto_path_milik_sendiri;
+alter table public.users add constraint users_foto_path_milik_sendiri
+  check (foto_path is null or foto_path like id::text || '/%');
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('foto-profil', 'foto-profil', true, 5242880,
+        array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists foto_profil_select on storage.objects;
+create policy foto_profil_select on storage.objects for select to authenticated
+  using (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists foto_profil_insert on storage.objects;
+create policy foto_profil_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists foto_profil_delete on storage.objects;
+create policy foto_profil_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'foto-profil' and (storage.foldername(name))[1] = auth.uid()::text);
+
+notify pgrst, 'reload schema';
+
+alter table public.follow_agen
+  add column if not exists notif_aktif boolean not null default true;
+
+drop policy if exists follow_update on public.follow_agen;
+create policy follow_update on public.follow_agen for update to authenticated
+  using (pelanggan_id = auth.uid())
+  with check (pelanggan_id = auth.uid());
+
+revoke update on public.follow_agen from anon, authenticated;
+grant update (notif_aktif) on public.follow_agen to authenticated;
+
+grant select on public.follow_agen, public.agen_pangkalan to service_role;
+
+notify pgrst, 'reload schema';
