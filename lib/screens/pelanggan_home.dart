@@ -33,14 +33,14 @@ class _PelangganHomeState extends State<PelangganHome> {
   final _svc = SupabaseService.instance;
 
   int _tab = 0;
-  bool _petaDibuka = false;
+  bool _petaDibuka = false; // peta dibuat saat tab dibuka (izin lokasi diminta di sini)
   bool _loading = true;
   String? _error;
   String? _streamError;
 
   List<Pangkalan> _pangkalan = [];
   Set<String> _diikuti = {};
-  Set<String> _notifMati = {};
+  Set<String> _notifMati = {}; // diikuti, tetapi notifikasinya dimatikan
   Map<String, List<Jadwal>> _jadwal = {};
   List<Distribusi> _distribusi = [];
   List<Pesanan> _pesanan = [];
@@ -50,6 +50,7 @@ class _PelangganHomeState extends State<PelangganHome> {
   bool _urutTerdekat = false;
   bool _mencariPosisi = false;
   String _cari = '';
+  String _filterRiwayat = 'semua'; // semua | minggu | bulan
 
   StreamSubscription<List<Distribusi>>? _subDistribusi;
   StreamSubscription<List<Pesanan>>? _subPesanan;
@@ -167,9 +168,10 @@ class _PelangganHomeState extends State<PelangganHome> {
     _load();
   }
 
+  // --- helper -------------------------------------------------------------
   Distribusi? _terbaru(String pangkalanId) {
     for (final d in _distribusi) {
-      if (d.agenId == pangkalanId) return d;
+      if (d.agenId == pangkalanId) return d; // urut terbaru dulu
     }
     return null;
   }
@@ -210,6 +212,7 @@ class _PelangganHomeState extends State<PelangganHome> {
     return LokasiService.instance.jarakMeter(_posisiSaya!, p.titik!);
   }
 
+  // --- aksi ---------------------------------------------------------------
   Future<void> _toggleFollow(Pangkalan p) async {
     if (_sedangToggle.contains(p.id)) return;
     final mengikuti = _diikuti.contains(p.id);
@@ -229,7 +232,7 @@ class _PelangganHomeState extends State<PelangganHome> {
         } else {
           _diikuti.add(p.id);
         }
-        _notifMati.remove(p.id);
+        _notifMati.remove(p.id); // pengikut baru selalu aktif
       });
       showSnack(
           context,
@@ -253,6 +256,7 @@ class _PelangganHomeState extends State<PelangganHome> {
       }
     }
 
+    // Sakelar langsung berpindah; dikembalikan bila penyimpanan gagal.
     setState(() {
       _sedangToggle.add(p.id);
       terapkan(aktif);
@@ -310,6 +314,7 @@ class _PelangganHomeState extends State<PelangganHome> {
     ));
   }
 
+  /// Dari peta/kartu: ke detail bila ada sesi, kalau tidak tampilkan jadwal.
   void _bukaPangkalan(Pangkalan p) {
     final d = _terbaru(p.id);
     if (d == null) {
@@ -375,6 +380,7 @@ class _PelangganHomeState extends State<PelangganHome> {
     );
   }
 
+  // --- kerangka -----------------------------------------------------------
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -445,6 +451,9 @@ class _PelangganHomeState extends State<PelangganHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 1: BERANDA
+  // =======================================================================
   Widget _tabBeranda() {
     final diikuti = _pangkalan.where((p) => _diikuti.contains(p.id)).toList();
     final dibuka =
@@ -533,7 +542,7 @@ class _PelangganHomeState extends State<PelangganHome> {
     final jarak = _jarakKe(p);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.antiAlias, // efek sentuh mengikuti sudut kartu
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(
@@ -619,6 +628,7 @@ class _PelangganHomeState extends State<PelangganHome> {
     );
   }
 
+  /// Sakelar notifikasi "gas dibagikan" untuk pangkalan yang diikuti.
   Widget _sakelarNotif(Pangkalan p, {required EdgeInsetsGeometry padding}) {
     final aktif = !_notifMati.contains(p.id);
     return SwitchListTile(
@@ -642,6 +652,9 @@ class _PelangganHomeState extends State<PelangganHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 3: PANGKALAN (cari + ikuti)
+  // =======================================================================
   Widget _tabCari() {
     final kata = _cari.trim().toLowerCase();
     var daftar = _pangkalan
@@ -735,6 +748,26 @@ class _PelangganHomeState extends State<PelangganHome> {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Row(
+            children: [
+              StatusChip(
+                label: '${daftar.length} pangkalan',
+                color: AppTheme.hijauTabung,
+                icon: Icons.storefront_rounded,
+              ),
+              const SizedBox(width: 8),
+              if (daftar.any((p) => _terbaru(p.id)?.dibuka == true))
+                StatusChip(
+                  label:
+                      '${daftar.where((p) => _terbaru(p.id)?.dibuka == true).length} gas dibuka',
+                  color: AppTheme.jinggaApi,
+                  icon: Icons.local_fire_department_rounded,
+                ),
+            ],
+          ),
+        ),
         Expanded(
           child: daftar.isEmpty
               ? const EmptyState(
@@ -763,6 +796,15 @@ class _PelangganHomeState extends State<PelangganHome> {
     final jarak = _jarakKe(p);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: (d != null && d.dibuka)
+              ? AppTheme.hijauTabung
+              : AppTheme.garisHalus,
+          width: (d != null && d.dibuka) ? 1.8 : 1,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -861,36 +903,95 @@ class _PelangganHomeState extends State<PelangganHome> {
     );
   }
 
+  // =======================================================================
+  // TAB 4: RIWAYAT
+  // =======================================================================
   Widget _tabRiwayat() {
-    if (_pesanan.isEmpty) {
-      return const EmptyState(
-        icon: Icons.receipt_long_outlined,
-        title: 'Belum ada riwayat',
-        message: 'Pesanan "Saya OTW" Anda akan tercatat di sini.',
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      itemCount: _pesanan.length,
-      itemBuilder: (context, i) {
-        final ps = _pesanan[i];
-        final p = _pangkalanUntukPesanan(ps);
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            onTap: () => _bukaTiket(ps),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            title: Text(ps.kodeBooking,
-                style: const TextStyle(
-                    fontWeight: FontWeight.w800, fontSize: 18)),
-            subtitle: Text(
-                '${p?.namaPangkalan ?? 'Pangkalan'}\n${Fmt.tanggalSingkat(ps.createdAt)}'),
-            isThreeLine: true,
-            trailing: StatusChip.pesanan(ps.status),
+    final now = DateTime.now();
+    final awalMinggu = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: now.weekday - 1));
+    final awalBulan = DateTime(now.year, now.month, 1);
+
+    final daftar = _pesanan.where((ps) {
+      final tgl = ps.createdAt.toLocal();
+      if (_filterRiwayat == 'minggu') return !tgl.isBefore(awalMinggu);
+      if (_filterRiwayat == 'bulan') return !tgl.isBefore(awalBulan);
+      return true;
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: Row(
+            children: [
+              for (final item in const [
+                ('semua', 'Semua'),
+                ('minggu', 'Minggu ini'),
+                ('bulan', 'Bulan ini'),
+              ]) ...[
+                if (item.$1 != 'semua') const SizedBox(width: 8),
+                ChoiceChip(
+                  label: Text(item.$2),
+                  selected: _filterRiwayat == item.$1,
+                  selectedColor: AppTheme.hijauTabung,
+                  backgroundColor: Colors.white,
+                  checkmarkColor: Colors.white,
+                  side: BorderSide(
+                    color: _filterRiwayat == item.$1
+                        ? AppTheme.hijauTabung
+                        : AppTheme.garisHalus,
+                    width: 1.2,
+                  ),
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: _filterRiwayat == item.$1
+                        ? Colors.white
+                        : AppTheme.teksUtama,
+                  ),
+                  onSelected: (_) => setState(() => _filterRiwayat = item.$1),
+                ),
+              ],
+            ],
           ),
-        );
-      },
+        ),
+        Expanded(
+          child: daftar.isEmpty
+              ? EmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: _pesanan.isEmpty
+                      ? 'Belum ada riwayat'
+                      : 'Tidak ada pembelian di periode ini',
+                  message: _pesanan.isEmpty
+                      ? 'Pesanan "Saya OTW" Anda akan tercatat di sini.'
+                      : 'Pilih filter lain untuk melihat riwayat sebelumnya.',
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  itemCount: daftar.length,
+                  itemBuilder: (context, i) {
+                    final ps = daftar[i];
+                    final p = _pangkalanUntukPesanan(ps);
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        onTap: () => _bukaTiket(ps),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 6),
+                        title: Text(ps.kodeBooking,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 18)),
+                        subtitle: Text(
+                            '${p?.namaPangkalan ?? 'Pangkalan'}\n${Fmt.tanggalSingkat(ps.createdAt)}'),
+                        isThreeLine: true,
+                        trailing: StatusChip.pesanan(ps.status),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }
